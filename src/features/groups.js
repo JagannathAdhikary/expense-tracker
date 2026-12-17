@@ -179,11 +179,19 @@ export async function sendMessage(groupId, rawBody) {
   if (!cloudEnabled() || !state.user || !groupId) return false;
   const body = (rawBody || '').trim().slice(0, 2000);
   if (!body) return false;
-  const { error } = await supabase.from('group_messages').insert({ group_id: groupId, sender_id: state.user.id, body });
+  const { data, error } = await supabase
+    .from('group_messages')
+    .insert({ group_id: groupId, sender_id: state.user.id, body })
+    .select()
+    .single();
   if (error) {
     toastError('Could not send message: ' + error.message);
     return false;
   }
+  // Show it immediately (optimistic): route the real inserted row through the same
+  // cache+dedup path the realtime echo uses, so the bubble paints now instead of after
+  // the server round-trip. The later postgres_changes echo is deduped by id (no-op).
+  if (data) onMessageInsert({ new: data });
   // Notify only members who aren't currently in this chat (offline for chat).
   // presentByGroup holds the ids known to be viewing; everyone else gets a push.
   const present = presentByGroup[groupId] || new Set();
