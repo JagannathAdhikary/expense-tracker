@@ -16,7 +16,7 @@ import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
 import { confirmModal, pickSettlePayment } from '../confirm.js';
 import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
-import { navTo, navBack, navReset } from '../nav.js';
+import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
 import { pendingProfileActions, openProfileEdit } from '../features/profile.js';
@@ -482,6 +482,19 @@ function updateGroupTopbar() {
   const hero = $('groupHero');
   if (!bar || !title || !hero) return;
 
+  // Chat tab: the hero is hidden and the bar is permanently in its collapsed pose
+  // (solid surface, centred ink title) — same look as the Expenses tab scrolled down.
+  if ($('groups').classList.contains('chat-active')) {
+    title.style.transform = '';
+    title.style.color = 'var(--ink)';
+    title.style.textShadow = 'none';
+    bar.style.setProperty('--bar-p', '1');
+    $('groupsBackBtn').style.color = 'var(--ink-soft)';
+    $('groupGearBtn').style.color = 'var(--ink-soft)';
+    bar.classList.add('scrolled');
+    return;
+  }
+
   const barRect = bar.getBoundingClientRect();
   const heroRect = hero.getBoundingClientRect();
   // Progress 0 → 1 as the page scrolls from the top until the cover has scrolled up
@@ -721,12 +734,12 @@ function renderGroupDetail() {
     // Keep the panes + flush-bottom class consistent on a background re-render.
     $('gdPaneExpenses').hidden = true;
     $('gdPaneChat').hidden = false;
-    $('groups').classList.add('chat-active');
+    setChatActive(true);
     renderGroupChat(g);
   } else {
     $('gdPaneExpenses').hidden = false;
     $('gdPaneChat').hidden = true;
-    $('groups').classList.remove('chat-active');
+    setChatActive(false);
   }
 }
 
@@ -754,6 +767,7 @@ function chatBubble(g, msg, showMeta) {
   const wrap = document.createElement('div');
   wrap.className = `chat-row ${mine ? 'mine' : 'theirs'}${showMeta ? ' with-meta' : ''}`;
   wrap.dataset.sender = msg.sender_id;
+  if (msg.id) wrap.dataset.mid = msg.id; // identity for de-dup (optimistic send vs. echo)
   if (showMeta && !mine) {
     const av = document.createElement('span');
     av.innerHTML = memberAvatar(g, msg.sender_id, 'chat-av');
@@ -827,6 +841,7 @@ function renderGroupChat(g, unread = 0) {
 // the visible pane. New bubbles animate in.
 function appendChatMessage(g, msg) {
   const box = $('chatMessages');
+  if (msg.id && box.querySelector(`[data-mid="${msg.id}"]`)) return; // already shown
   const empty = box.querySelector('.empty');
   if (empty) box.innerHTML = '';
   const prevSender = box.querySelector('.chat-row:last-of-type')?.dataset?.sender || null;
@@ -864,16 +879,20 @@ function renderChatUnread() {
   }
 }
 
-// Size the chat pane so the message list scrolls internally and the compose bar
-// stays pinned at the bottom (above the keyboard) — the page itself doesn't scroll
-// in chat. --gd-chat-top is the distance from the viewport top to where the pane
-// begins (hero + tabs); --kb is the on-screen keyboard height from visualViewport.
+// Chat is a full-screen layout: the group screen becomes a fixed flex column
+// (top bar → Expenses/Chat tabs → message list → compose bar) sized by CSS to the
+// viewport, so the page itself never scrolls and only the message list does. The
+// class also hides the cover hero and collapses the top bar (see #groups.chat-active).
+function setChatActive(on) {
+  $('groups').classList.toggle('chat-active', on);
+  updateGroupTopbar(); // swap the bar between its collapsed (chat) and cover poses
+}
+
+// Keep the compose bar above the on-screen keyboard. The layout is `position:fixed`
+// with its bottom edge at `--kb` (keyboard height from visualViewport; 0 when closed).
 function syncChatLayout() {
   if (!$('groups').classList.contains('chat-active')) return;
-  const pane = $('gdPaneChat');
-  const top = pane.getBoundingClientRect().top; // pane's top in the viewport
   const root = document.documentElement;
-  root.style.setProperty('--gd-chat-top', `${Math.max(0, Math.round(top))}px`);
   const vv = window.visualViewport;
   const kb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
   root.style.setProperty('--kb', `${Math.round(kb)}px`);
@@ -906,15 +925,10 @@ async function applyGdTab(name) {
   const chat = name === 'chat';
   $('gdPaneExpenses').hidden = chat;
   $('gdPaneChat').hidden = !chat;
-  // Drop the screen's FAB-clearance bottom padding on chat so the compose bar can sit
-  // flush at the bottom of the viewport (see #groups.chat-active in styles.css).
-  $('groups').classList.toggle('chat-active', chat);
-  if (chat) {
-    // The page doesn't scroll in chat; reset it to the top so the hero + tabs are
-    // fully shown and the pane's top offset (--gd-chat-top) is measured stable.
-    window.scrollTo(0, 0);
-    updateGroupTopbar();
-  }
+  // Chat = full-screen layout (hero hidden, collapsed bar, fixed viewport column).
+  setChatActive(chat);
+  if (chat) window.scrollTo(0, 0);
+  refreshUrl(); // keep ?tab=chat in sync so a refresh stays on this tab
   const g = state.groups.find((x) => x.id === state.openGroupId);
   // FAB only on Expenses (and never on a retired group, handled in renderGroupDetail).
   const fab = $('groupAddBtn').closest('.fab');
@@ -955,23 +969,28 @@ export function showGroups() {
     renderGroupList();
   }
   $('groupsOverlay').classList.add('open');
+  setUrlParam('list', '1'); // refresh while the list is open reopens it
 }
 
-function closeGroupsPopover() {
+export function closeGroupsPopover() {
   $('groupsOverlay').classList.remove('open');
+  setUrlParam('list', null);
 }
 
 // Open a group's full detail page (from the popover, or a group txn row).
 // `focusExpId` (optional): scroll to and flash that expense once rendered.
 // `openChat` (optional): open straight to the Chat tab (used by the deep link).
-export function showGroupDetail(id, focusExpId = null, openChat = false) {
+// `opts.via` (optional): an overlay the user came through (e.g. 'groupsList'); Back
+// reopens it. `opts.replace`: swap the current nav entry instead of pushing (used when
+// a group is opened from the create-group form, so Back doesn't return to that form).
+export function showGroupDetail(id, focusExpId = null, openChat = false, opts = {}) {
   // Leaving any previously-open group's chat: drop its presence.
   if (state.openGroupId && state.openGroupId !== id) leaveChatPresence(state.openGroupId);
   state.openGroupId = id;
   state.focusGroupExpId = focusExpId;
   gdTab = 'expenses'; // default; applyGdTab flips to chat below when requested
   closeGroupsPopover();
-  navTo('groups');
+  navTo('groups', { via: opts.via, replace: !!opts.replace });
   renderGroupDetail();
   // Warm the chat on open: fetch the last page of messages in the background so
   // switching to the Chat tab shows them instantly. applyGdTab's once-guard picks
@@ -1208,7 +1227,7 @@ export function initGroupsView() {
     if (state.openGroupId) leaveChatPresence(state.openGroupId);
     state.openGroupId = null;
     bindChatViewport(false);
-    $('groups').classList.remove('chat-active'); // leave chat layout behind
+    setChatActive(false); // leave chat layout behind
     const to = navBack();
     renderForScreen(to);
   };
@@ -1295,8 +1314,15 @@ export function initGroupsView() {
 
   $('grpPanes').addEventListener('click', (e) => {
     const tile = e.target.closest('.group-tile');
-    if (tile) showGroupDetail(tile.dataset.group);
+    if (tile) showGroupDetail(tile.dataset.group, null, false, { via: 'groupsList' });
   });
+
+  // Back from a group opened out of the list reopens the list (not home).
+  setReturnViaHandler((via) => {
+    if (via === 'groupsList') showGroups();
+  });
+  // Persist the Chat tab in the URL (nav.js owns the rest of the restore params).
+  setUrlExtras((id) => (id === 'groups' || id === 'groupSettings') && gdTab === 'chat' ? { tab: 'chat' } : {});
 
   // Tab switch between Active and Retired groups (click or swipe). Panes are already
   // rendered on both sides, so switching only slides the track — no re-render needed.

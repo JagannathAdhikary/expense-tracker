@@ -9,8 +9,8 @@ import { initialCat, initialPay } from './format.js';
 import { $ } from './dom.js';
 
 import { render, showHome, initHome } from './views/home.js';
-import { renderCategoryView, initCategory } from './views/category.js';
-import { renderAnalytics, initAnalytics } from './views/analytics.js';
+import { renderCategoryView, initCategory, showCategoryView } from './views/category.js';
+import { renderAnalytics, initAnalytics, showAnalytics } from './views/analytics.js';
 import { initAddEdit, renderGroupChips } from './views/addEdit.js';
 import { initHeader, renderHomeActions } from './views/header.js';
 import { initCategories } from './features/categories.js';
@@ -24,9 +24,11 @@ import { initNewGroup } from './views/newGroup.js';
 import { autoEnablePush, enablePush, disablePush, isSubscribed, pushStatus, pushSupported } from './features/push.js';
 import { initAuth, onAuthChange } from './features/auth.js';
 import { initGroupsFeature, loadCloudData, onGroupData, subscribeRealtime, unsubscribeRealtime, joinGroupByCode } from './features/groups.js';
-import { initGroupsView, refreshGroupsView, showGroupDetail } from './views/groups.js';
+import { initGroupsView, refreshGroupsView, showGroupDetail, showGroups, showGroupSettings } from './views/groups.js';
 import { renderSyncUI, onLoginSync, onSynced } from './features/sync.js';
 import { showCoachmark } from './coachmark.js';
+import { preactivateGroups, setUrlParam } from './nav.js';
+import { cloudEnabled } from './supabase.js';
 import { persistPrefs } from './storage.js';
 import { initWhatsNew, maybeShowWhatsNew, openWhatsNew } from './features/whatsnew.js';
 
@@ -38,8 +40,15 @@ let pendingJoinCode = null;
 let pendingOpen = null;
 // Deep-link: a tapped "what's new" broadcast push opens the tutorial carousel.
 let pendingWhatsNew = false;
+// Refresh-restore: the screen the user was on when the page was (re)loaded, mirrored
+// into the URL by nav.js. Groups ride the existing ?group= path (pendingOpen); the
+// month-scoped personal screens come back via ?screen= (+ ?cat= for a category view).
+let pendingScreen = null;
+// Refresh-restore: the groups list popover was open (?list=1). Reopened once signed in.
+let pendingList = false;
 try {
   const params = new URLSearchParams(window.location.search);
+  const hadExp = params.has('exp') || params.has('chat');
   const code = params.get('join');
   if (code) {
     pendingJoinCode = code.trim().toUpperCase();
@@ -47,16 +56,34 @@ try {
   }
   const groupId = params.get('group');
   if (groupId) {
-    pendingOpen = { groupId, expId: params.get('exp') || null, chat: params.get('chat') === '1' };
-    params.delete('group');
+    pendingOpen = {
+      groupId,
+      expId: params.get('exp') || null,
+      // ?chat=1 is the one-shot push deep-link; ?tab=chat is the persisted refresh state.
+      chat: params.get('chat') === '1' || params.get('tab') === 'chat',
+      settings: params.get('settings') === '1',
+      via: params.get('from') || null, // overlay Back should reopen (e.g. 'groupsList')
+    };
+    // Strip only the one-shot focus params; keep ?group= in the URL so a refresh while
+    // viewing the group re-enters it (and the URL doesn't flicker clean→restored). nav.js
+    // keeps ?group= accurate as the user navigates away.
     params.delete('exp');
     params.delete('chat');
   }
+  const screen = params.get('screen');
+  if (screen === 'analytics' || screen === 'catview') {
+    pendingScreen = { screen, cat: params.get('cat') || null };
+    // Keep ?screen=/?cat= in the URL too — same reason: stable URL across the restore.
+  }
+  // Groups list popover open at refresh time (only when no screen/group takes priority).
+  if (params.get('list') === '1' && !groupId && !pendingScreen) pendingList = true;
   if (params.get('whatsnew') === '1') {
     pendingWhatsNew = true;
     params.delete('whatsnew');
   }
-  if (code || groupId || pendingWhatsNew) {
+  // Only rewrite the URL to drop the consumed one-shot params (join/exp/chat/whatsnew).
+  // The restore params (group/screen/cat) stay — nav.js owns them from here on.
+  if (code || hadExp || pendingWhatsNew) {
     const qs = params.toString();
     const clean = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
     window.history.replaceState({}, '', clean);
@@ -114,6 +141,19 @@ onAuthChange((user) => {
     loadCloudData().then(() => {
       maybeJoinFromLink();
       maybeOpenGroupFromLink();
+      // If we pre-activated the groups screen for a ?group= restore but the group
+      // turned out to be inaccessible (left it, not a member), don't strand the user
+      // on an empty screen — fall back home. Only when groups is still the empty
+      // active screen (no detail rendered).
+      if (pendingOpen && $('groups').classList.contains('active') && !state.openGroupId) {
+        pendingOpen = null;
+        showHome();
+      }
+      // Refresh with the groups list popover open → reopen it (needs the signed-in user).
+      if (pendingList) {
+        pendingList = false;
+        showGroups();
+      }
     });
     subscribeRealtime();
     // Load the user's own profile, then: run the full-screen onboarding journey
@@ -130,6 +170,17 @@ onAuthChange((user) => {
   } else {
     unsubscribeRealtime();
     loadCloudData(); // clears cloud state when logged out
+    // Signed out with a ?group= restore pending: nothing to open — don't strand the
+    // user on the empty pre-activated groups screen; go home and drop the pending open.
+    if (pendingOpen && $('groups').classList.contains('active') && !state.openGroupId) {
+      pendingOpen = null;
+      showHome();
+    }
+    // Signed out: no list to reopen; drop the stale ?list= so the URL is clean.
+    if (pendingList) {
+      pendingList = false;
+      setUrlParam('list', null);
+    }
   }
 });
 
@@ -148,10 +199,11 @@ async function maybeJoinFromLink() {
 // Only opens a group the user is actually a member of (cloud data must be loaded).
 function maybeOpenGroupFromLink() {
   if (!pendingOpen || !state.user) return;
-  const { groupId, expId, chat } = pendingOpen;
+  const { groupId, expId, chat, settings, via } = pendingOpen;
   if (!state.groups.some((g) => g.id === groupId)) return; // not (yet) a member; leave pending
   pendingOpen = null; // consume it
-  showGroupDetail(groupId, expId || null, !!chat);
+  showGroupDetail(groupId, expId || null, !!chat, { via });
+  if (settings) showGroupSettings(); // refresh while on settings → back on settings
 }
 
 // Service worker relays a tapped notification while the app is already open. If cloud
@@ -258,6 +310,27 @@ onGroupData(() => {
 });
 
 render();
+
+// Refresh-restore. These run synchronously after the first paint-prep so the target
+// screen becomes active WITHOUT a visible home frame in between.
+//   - Personal screens (analytics/catview) depend only on local state → restore now.
+//   - Groups need cloud data → we can't render the detail yet, but we pre-activate the
+//     groups screen so home isn't shown as active while cloud loads; showGroupDetail
+//     fills it in maybeOpenGroupFromLink() once data arrives.
+if (pendingScreen && !pendingOpen) {
+  const { screen, cat } = pendingScreen;
+  pendingScreen = null; // consume (restore at most once)
+  if (screen === 'analytics') {
+    showAnalytics();
+  } else if (screen === 'catview' && cat && state.CATS.some((c) => c.n === cat)) {
+    showCategoryView(cat);
+  }
+} else if (pendingOpen && cloudEnabled()) {
+  // Show the groups screen immediately (loading shell) so the user doesn't see home
+  // flash before cloud data resolves. The URL already carries ?group=, so no flicker.
+  // Only when cloud is enabled — otherwise there's no group to restore.
+  preactivateGroups(pendingOpen.via);
+}
 
 // A tapped "what's new" push always opens the tutorial (bypass the version gate);
 // otherwise show it once if the app version changed since the user last saw it.

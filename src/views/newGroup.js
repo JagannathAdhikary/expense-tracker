@@ -4,7 +4,7 @@
 
 import { $ } from '../dom.js';
 import { icon } from '../icons.js';
-import { navTo, navBack } from '../nav.js';
+import { navTo, navBack, setUrlParam } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { matchFriends } from '../friends.js';
 import { myFriends, findUserByPhone, createGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
@@ -73,7 +73,8 @@ async function renderNgMembers() {
   if (seq === searchSeq) $('ngMemberResults').innerHTML = html; // ignore stale async
 }
 
-export function showNewGroup() {
+// `via`: the overlay the form was opened from (the groups list) so Back returns to it.
+export function showNewGroup(via = null) {
   theme = DEFAULT_GROUP_THEME;
   photoFile = null;
   photoPreview = null;
@@ -85,7 +86,7 @@ export function showNewGroup() {
   renderThemes();
   renderSelected();
   renderNgMembers(); // show friends immediately, before any typing
-  navTo('newGroup');
+  navTo('newGroup', { via });
   setTimeout(() => $('ngName').focus(), 80);
 }
 
@@ -95,7 +96,8 @@ export function initNewGroup() {
 
   document.addEventListener('open-new-group', () => {
     $('groupsOverlay').classList.remove('open');
-    showNewGroup();
+    setUrlParam('list', null);
+    showNewGroup('groupsList'); // the Create button lives in the list popover
   });
   $('ngSwatches').addEventListener('click', (e) => {
     const sw = e.target.closest('.theme-swatch');
@@ -160,8 +162,9 @@ export function initNewGroup() {
       }
       toastSuccess('Group created');
       const { showGroupDetail } = await import('./groups.js');
-      $('newGroup').classList.remove('active');
-      showGroupDetail(grp.id);
+      // Replace the form's nav entry (not push) so Back from the new group returns to
+      // where Create started (the list), never to this now-stale form.
+      showGroupDetail(grp.id, null, false, { replace: true });
     } catch (err) {
       toastError('Could not create the group.');
     } finally {
