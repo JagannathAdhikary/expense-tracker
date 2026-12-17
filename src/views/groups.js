@@ -16,6 +16,7 @@ import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
 import { confirmModal, pickSettlePayment } from '../confirm.js';
 import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
+import { resist, unresist, springStep, settled } from '../rubberband.js';
 import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
@@ -471,87 +472,44 @@ function renderExpenseTile(e, g) {
   </div>`;
 }
 
-// Drive the shared title as one element travelling from its big cover pose (p=0,
-// large + white + low-left over the cover) up into the small bar-center pose (p=1,
-// ink, at rest in the fixed bar). Progress is the scroll offset over the hero's
-// collapse distance; transform + color are lerped per frame for a continuous move.
-const EXPAND_SCALE = 1.7; // how much bigger the title is over the cover
+// The top bar floats transparent over the cover, then turns solid as the page scrolls so
+// the name and buttons stay legible over the list. Progress 0→1 runs over the distance
+// the cover takes to scroll away; the bg fades continuously (--bar-p) and the white→ink
+// colour flip happens once past the midpoint (.scrolled). In chat the cover is hidden,
+// so the bar is always solid.
 function updateGroupTopbar() {
   const bar = $('groupTopBar');
-  const title = $('groupDetailTitle');
   const hero = $('groupHero');
-  if (!bar || !title || !hero) return;
-
-  // Chat tab: the hero is hidden and the bar is permanently in its collapsed pose
-  // (solid surface, centred ink title) — same look as the Expenses tab scrolled down.
-  if ($('groups').classList.contains('chat-active')) {
-    title.style.transform = '';
-    title.style.color = 'var(--ink)';
-    title.style.textShadow = 'none';
-    bar.style.setProperty('--bar-p', '1');
-    $('groupsBackBtn').style.color = 'var(--ink-soft)';
-    $('groupGearBtn').style.color = 'var(--ink-soft)';
-    bar.classList.add('scrolled');
-    return;
+  if (!bar || !hero) return;
+  let p = 1;
+  if (!$('groups').classList.contains('chat-active')) {
+    const dist = Math.max(1, hero.offsetHeight - bar.offsetHeight);
+    p = Math.min(1, Math.max(0, (window.scrollY || document.documentElement.scrollTop || 0) / dist));
   }
-
-  const barRect = bar.getBoundingClientRect();
-  const heroRect = hero.getBoundingClientRect();
-  // Progress 0 → 1 as the page scrolls from the top until the cover has scrolled up
-  // to leave only a bar-height sliver. Use scrollY (0 at the very top) so the bar is
-  // fully transparent at rest — measuring heroRect.top instead would start > 0 here
-  // because the hero has a negative top margin to bleed under the safe area.
-  const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
-  const dist = Math.max(1, heroRect.height - barRect.height);
-  const p = Math.min(1, Math.max(0, scrollY / dist));
-  const e = 1 - p; // expansion amount: 1 fully expanded (cover), 0 collapsed (bar)
-
-  // The title is absolutely centred in the bar (transform-origin:center), so its
-  // resting (collapsed) pose is dead-centre with no transform. For the expanded pose
-  // it scales up and shifts so its left edge sits at the cover padding, low over the
-  // cover. Interpolate between the two by e.
-  title.style.transform = '';
-  const s = 1 + (EXPAND_SCALE - 1) * e;
-  // Measure the real text width via a Range (the element is full-width, so its own
-  // rect is the whole bar — not the glyphs).
-  let textW = 0;
-  const node = title.firstChild;
-  if (node) {
-    const r = document.createRange();
-    r.selectNodeContents(title);
-    textW = r.getBoundingClientRect().width;
-  }
-  const t = title.getBoundingClientRect();
-  const barCenterX = t.left + t.width / 2;
-  const textCenterY = t.top + t.height / 2;
-  // Left edge of the scaled text at each pose.
-  const collapsedLeft = barCenterX - textW / 2;               // e=0: centred
-  const expandedLeft = heroRect.left + 16;                    // e=1: at cover padding
-  const scaledHalf = (textW * s) / 2;
-  // Where we want the scaled text's left edge to be, blended by e.
-  const targetLeft = expandedLeft * e + collapsedLeft * (1 - e);
-  // Because origin is centre, the scaled left edge is barCenterX - scaledHalf; shift
-  // it to targetLeft.
-  const dx = targetLeft - (barCenterX - scaledHalf);
-  const expandedCenterY = heroRect.bottom - 80;
-  const dy = (expandedCenterY - textCenterY) * e;
-  title.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
-
-  // Colour + shadow lerp: white with drop-shadow over the cover → ink in the bar,
-  // fading in over the back half of the travel so text stays readable throughout.
-  const c = Math.min(1, Math.max(0, (p - 0.5) / 0.4));
-  const ch = (a, b) => Math.round(a + (b - a) * c);
-  title.style.color = `rgb(${ch(255, 23)},${ch(255, 26)},${ch(255, 43)})`; // #fff → --ink #171a2b
-  title.style.textShadow = c >= 1 ? 'none' : `0 2px 8px rgba(0,0,0,${(0.5 * (1 - c)).toFixed(2)}),0 1px 3px rgba(0,0,0,${(0.4 * (1 - c)).toFixed(2)})`;
-
-  // Bar background + button restyle fade in gradually with progress (not a snap).
   bar.style.setProperty('--bar-p', p.toFixed(3));
-  // Back/gear icons crossfade white → ink as the bar solidifies.
-  const btnColor = `rgb(${ch(255, 92)},${ch(255, 101)},${ch(255, 119)})`; // #fff → --ink-soft
-  $('groupsBackBtn').style.color = btnColor;
-  $('groupGearBtn').style.color = btnColor;
+  bar.classList.toggle('scrolled', p > 0.6);
+}
 
-  bar.classList.toggle('scrolled', p > 0.85);
+// Fit the group name between the back and gear buttons. Names are capped at 40 chars:
+// short names stay on one line and step down in size; long ones wrap to two lines at a
+// smaller size so the whole name stays readable (CSS ellipsis is only a last backstop).
+function fitGroupTitle(name) {
+  const el = $('groupDetailTitle');
+  const n = [...name].length;
+  const wrap = n > 24;
+  el.classList.toggle('wrap', wrap);
+  el.style.fontSize = `${n <= 16 ? 17 : n <= 24 ? 15 : 13}px`;
+}
+
+// Hero amount: big rupees, with the currency mark and paise set smaller/lighter so the
+// figure reads as a refined number rather than a wall of digits. Size steps down for
+// very large totals so it always fits the card.
+function heroAmountHtml(v) {
+  const s = fmt(v);
+  const m = s.match(/^(\D+)([\d,]+)(\.\d+)$/);
+  const px = s.length <= 10 ? 40 : s.length <= 13 ? 34 : 28;
+  $('groupHeroTotal').style.fontSize = `${px}px`;
+  return m ? `<span class="gh-cur">${m[1]}</span>${m[2]}<span class="gh-dec">${m[3]}</span>` : s;
 }
 
 function renderGroupDetail() {
@@ -567,6 +525,7 @@ function renderGroupDetail() {
   paintCover($('groupCover'), g);
   $('groupDetailTitle').textContent = groupDisplayName(g);
   $('groupDetailTitle').title = groupDisplayName(g);
+  fitGroupTitle(groupDisplayName(g));
   $('groupGearBtn').innerHTML = icon.gear({ size: 20 });
   updateGroupTopbar();
   const memCount = g.members.length;
@@ -599,18 +558,9 @@ function renderGroupDetail() {
     $('groupPendingBanner').innerHTML = '';
   }
 
-  // Your total share of this group: every split of yours, settled or not —
-  // your part of what you spent plus everything you owe. Hidden when zero.
-  const myTotal = totalShareInGroup(g.id);
-  if (myTotal > 0) {
-    $('groupTotal').innerHTML = `
-      <div class="group-total-card">
-        <span class="gt-label">Your total in this group</span>
-        <span class="gt-amt">${fmt(myTotal)}</span>
-      </div>`;
-  } else {
-    $('groupTotal').innerHTML = '';
-  }
+  // Your total share of this group (every split of yours, settled or not — your part of
+  // what you spent plus everything you owe). Shown as the hero card's centerpiece.
+  $('groupHeroTotal').innerHTML = heroAmountHtml(totalShareInGroup(g.id));
 
   // "You owe" summary: per-creditor totals with a one-tap settle-all button.
   // A retired group shows the amounts but no Settle button (read-only).
@@ -730,6 +680,7 @@ function renderGroupDetail() {
   // (when chat) re-renders messages; on an expense-driven reload it just refreshes
   // the badge and keeps the current pane.
   renderChatUnread();
+  if ($('groupHero').classList.contains('shuttering')) return; // tab switch is mid-animation; it owns the layout
   if (gdTab === 'chat') {
     // Keep the panes + flush-bottom class consistent on a background re-render.
     $('gdPaneExpenses').hidden = true;
@@ -885,7 +836,7 @@ function renderChatUnread() {
 // class also hides the cover hero and collapses the top bar (see #groups.chat-active).
 function setChatActive(on) {
   $('groups').classList.toggle('chat-active', on);
-  updateGroupTopbar(); // swap the bar between its collapsed (chat) and cover poses
+  updateGroupTopbar();
 }
 
 // Keep the compose bar above the on-screen keyboard. The layout is `position:fixed`
@@ -915,18 +866,237 @@ function bindChatViewport(on) {
   }
 }
 
+// ---- Hero card choreography -------------------------------------------------------
+// All three are Web Animations on the card, so nothing is left behind in inline styles and a
+// cancel() always restores the resting layout.
+//   revealHero   — opening a group: the card is wiped IN top→bottom (masked reveal).
+//   collapseHero — Expenses→Chat: the card shutters UP to the height of the top bar (the exact
+//                  spot the full-screen chat layout starts, so the swap is seamless).
+//   expandHero   — Chat→Expenses: the mirror image, wiping back down.
+// While it moves, the card keeps its full-size art/scrim (class .shuttering + --hh) and is just
+// clipped by the rising/falling bottom edge — a true shutter, not a squash.
+let tabSeq = 0;
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const HERO_EASE = 'cubic-bezier(.5,0,.15,1)'; // soft start, long gentle landing (matches the pill glide)
+const HERO_MS = 680;
+const CARD_R = '0 0 30px 30px';
+
+function cancelHeroAnim(clean = true) {
+  const hero = $('groupHero');
+  hero.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+  hero.classList.remove('shuttering');
+  $('groupTopBar').classList.remove('fading');
+  if (clean) {
+    $('gdPaneExpenses').getAnimations().forEach((a) => a.cancel());
+    updateGroupTopbar();
+  }
+}
+
+function revealHero() {
+  if (reducedMotion()) return;
+  const hero = $('groupHero');
+  hero.animate(
+    [{ clipPath: `inset(0 0 100% 0 round ${CARD_R})` }, { clipPath: `inset(0 0 0 0 round ${CARD_R})` }],
+    { duration: 640, easing: 'cubic-bezier(.22,1,.36,1)' }
+  );
+  hero.querySelector('.group-hero-info').animate(
+    [{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 520, delay: 160, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }
+  );
+}
+
+function heroFrames(from, to) {
+  const f = (h, mb, r) => ({ height: `${h}px`, minHeight: `${h}px`, marginBottom: `${mb}px`, borderRadius: r });
+  return [f(from.h, from.mb, from.r), f(to.h, to.mb, to.r)];
+}
+
+function collapseHero() {
+  const hero = $('groupHero');
+  const bar = $('groupTopBar');
+  const full = hero.offsetHeight;
+  const bh = bar.offsetHeight;
+  hero.style.setProperty('--hh', `${full}px`);
+  hero.classList.add('shuttering');
+  bar.classList.add('fading'); // let the bar crossfade to solid in step with the shutter
+  bar.style.setProperty('--bar-p', '1');
+  bar.classList.add('scrolled');
+  const opts = { duration: HERO_MS, easing: HERO_EASE, fill: 'forwards' };
+  hero.querySelector('.group-hero-info').animate(
+    [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }],
+    { duration: 380, easing: 'ease-in', fill: 'forwards' }
+  );
+  return hero.animate(heroFrames({ h: full, mb: 16, r: CARD_R }, { h: bh, mb: 8, r: '0' }), opts).finished.catch(() => {});
+}
+
+function expandHero() {
+  const hero = $('groupHero');
+  const bar = $('groupTopBar');
+  const full = hero.offsetHeight;
+  const bh = bar.offsetHeight;
+  hero.style.setProperty('--hh', `${full}px`);
+  hero.classList.add('shuttering');
+  bar.classList.add('fading');
+  hero.querySelector('.group-hero-info').animate(
+    [{ opacity: 0, transform: 'translateY(-16px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 440, delay: 240, easing: 'ease-out', fill: 'backwards' }
+  );
+  hero
+    .animate(heroFrames({ h: bh, mb: 8, r: '0' }, { h: full, mb: 16, r: CARD_R }), { duration: HERO_MS, easing: HERO_EASE })
+    .finished.catch(() => {})
+    .then(() => cancelHeroAnim());
+}
+
+// ---- Rubber band ------------------------------------------------------------------
+// Pulling past the TOP stretches the cover (it grows by the displacement and drags the tabs +
+// list down with it); pulling past the BOTTOM slides the content up. Both follow a resisted
+// curve (rubberband.js) and spring back with no overshoot on release. Touch + wheel/trackpad.
+// Not used in the full-screen chat (its list scrolls internally) or with reduced motion.
+function initGroupRubberBand() {
+  const scr = $('groups');
+  let dir = 0; // 1 = pulling down past the top, -1 = pulling up past the bottom
+  let anchor = 0; // touch Y where the overscroll began (so it starts from 0, not mid-gesture)
+  let lastY = 0;
+  let off = 0; // current displacement in px
+  let raf = 0;
+  let wheelAcc = 0;
+  let wheelT = 0;
+
+  const enabled = () => scr.classList.contains('active') && !scr.classList.contains('chat-active') && !reducedMotion();
+  const atTop = () => (window.scrollY || 0) <= 0;
+  const atBottom = () => (window.scrollY || 0) + window.innerHeight >= document.documentElement.scrollHeight - 1;
+  const apply = (d, direction) => {
+    off = d;
+    scr.style.setProperty('--rb-top', direction === 1 ? `${d.toFixed(2)}px` : '0px');
+    scr.style.setProperty('--rb-bot', direction === -1 ? `${d.toFixed(2)}px` : '0px');
+    scr.classList.toggle('rb-on', d > 0);
+  };
+  const stopSpring = () => cancelAnimationFrame(raf);
+  const release = () => {
+    stopSpring();
+    const d0 = dir;
+    let s = { x: off, v: 0 };
+    let last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.032, (now - last) / 1000);
+      last = now;
+      s = springStep(s, dt);
+      if (settled(s)) {
+        apply(0, d0);
+        dir = 0;
+        wheelAcc = 0;
+        return;
+      }
+      apply(Math.max(0, s.x), d0);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
+
+  scr.addEventListener('touchstart', (e) => {
+    lastY = e.touches[0].clientY;
+    if (off > 0 && dir) {
+      // Caught mid-spring: resume dragging from where it is, not from a snap to 0.
+      stopSpring();
+      const raw = unresist(off);
+      anchor = dir === 1 ? lastY - raw : lastY + raw;
+    }
+  }, { passive: true });
+  scr.addEventListener('touchmove', (e) => {
+    if (!enabled()) return;
+    const y = e.touches[0].clientY;
+    if (!dir) {
+      if (atTop() && y > lastY) { dir = 1; anchor = lastY; }
+      else if (atBottom() && y < lastY) { dir = -1; anchor = lastY; }
+    }
+    if (dir) {
+      const raw = dir === 1 ? y - anchor : anchor - y;
+      if (raw <= 0) { apply(0, dir); dir = 0; }
+      else {
+        if (e.cancelable) e.preventDefault(); // stop the browser's own bounce / pull-to-refresh
+        apply(resist(raw), dir);
+      }
+    }
+    lastY = y;
+  }, { passive: false });
+  const end = () => { if (dir) release(); };
+  scr.addEventListener('touchend', end, { passive: true });
+  scr.addEventListener('touchcancel', end, { passive: true });
+
+  // Mouse wheel / trackpad: accumulate past-the-edge scroll, spring back once it stops.
+  scr.addEventListener('wheel', (e) => {
+    if (!enabled() || e.ctrlKey) return;
+    if (!dir) {
+      if (atTop() && e.deltaY < 0) dir = 1;
+      else if (atBottom() && e.deltaY > 0) dir = -1;
+      else return;
+      wheelAcc = 0;
+    } else if (raf && off > 0 && wheelAcc === 0) {
+      stopSpring();
+      wheelAcc = unresist(off); // caught mid-spring
+    }
+    wheelAcc += (dir === 1 ? -e.deltaY : e.deltaY) * 0.6;
+    if (wheelAcc <= 0) { wheelAcc = 0; apply(0, dir); dir = 0; return; }
+    e.preventDefault();
+    stopSpring();
+    apply(resist(wheelAcc), dir);
+    clearTimeout(wheelT);
+    wheelT = setTimeout(release, 110);
+  }, { passive: false });
+}
+
+// Slide the pill under the active tab. The pill is positioned by its left/right insets and
+// the two edges animate on different timings (see .gd-pill in styles.css): the edge it's
+// moving TOWARD leads, the trailing edge catches up — a stretch-then-settle "glide". Opening
+// a group, resizes and first layout place it without animating.
+function movePill(animate) {
+  const wrap = $('gdTabs');
+  const pill = $('gdPill');
+  const on = wrap.querySelector('.gd-tab.on');
+  if (!pill || !on || !wrap.clientWidth) return; // hidden screen: ResizeObserver re-places it
+  const left = on.offsetLeft;
+  const right = wrap.clientWidth - (left + on.offsetWidth);
+  const prev = pill.dataset.left == null ? left : Number(pill.dataset.left);
+  pill.classList.toggle('no-anim', !animate || pill.dataset.left == null);
+  pill.dataset.dir = left >= prev ? 'r' : 'l';
+  pill.style.left = `${left}px`;
+  pill.style.right = `${right}px`;
+  pill.dataset.left = String(left);
+}
+
 // Show one pane of the group-detail screen ('expenses' | 'chat') and light its tab.
 // The add-expense FAB belongs to the Expenses pane only. Switching to Chat lazily
 // loads messages, joins presence, and clears unread. We deliberately do NOT focus
 // the input on open — that would pop the keyboard unbidden; the user taps to type.
-async function applyGdTab(name) {
+async function applyGdTab(name, { animate = true } = {}) {
+  const seq = ++tabSeq;
+  cancelHeroAnim(); // a quick second tap must not fight a half-finished shutter
   gdTab = name;
   document.querySelectorAll('#gdTabs .gd-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  movePill(animate);
   const chat = name === 'chat';
+  const wasChat = $('groups').classList.contains('chat-active');
+  // Animate only a real, visible switch near the top of the page (a deep-scrolled hero is
+  // already off-screen, so a shutter would play to nobody).
+  const canAnim = animate && !reducedMotion() && $('groups').classList.contains('active') && (window.scrollY || 0) < 8 && chat !== wasChat;
+  if (canAnim && chat) {
+    // Expenses → Chat: the card wipes UP like a shutter while the pill glides; the page then
+    // swaps to the full-screen chat layout in exactly the spot the collapsed card left.
+    $('gdPaneExpenses').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    await collapseHero();
+    if (seq !== tabSeq) return; // superseded by a newer tap
+  }
   $('gdPaneExpenses').hidden = chat;
   $('gdPaneChat').hidden = !chat;
+  $('gdPaneExpenses').getAnimations().forEach((a) => a.cancel());
   // Chat = full-screen layout (hero hidden, collapsed bar, fixed viewport column).
+  if (canAnim && !chat) $('groupTopBar').classList.add('fading'); // so the bar crossfades back to transparent
   setChatActive(chat);
+  if (chat) cancelHeroAnim(false); // shutter finished; the card is now display:none
+  if (canAnim) {
+    const pane = chat ? $('gdPaneChat') : $('gdPaneExpenses');
+    pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 340, easing: 'ease-out' });
+    if (!chat) expandHero(); // Chat → Expenses: the card wipes back DOWN
+  }
   if (chat) window.scrollTo(0, 0);
   refreshUrl(); // keep ?tab=chat in sync so a refresh stays on this tab
   const g = state.groups.find((x) => x.id === state.openGroupId);
@@ -996,8 +1166,11 @@ export function showGroupDetail(id, focusExpId = null, openChat = false, opts = 
   // switching to the Chat tab shows them instantly. applyGdTab's once-guard picks
   // this up (marks loaded), and re-renders if the user is already on the tab.
   prefetchChat(id);
-  if (openChat) applyGdTab('chat');
-  else applyGdTab('expenses');
+  if (openChat) applyGdTab('chat', { animate: false });
+  else {
+    applyGdTab('expenses', { animate: false });
+    revealHero(); // masked wipe-in, top → bottom
+  }
 }
 
 // Background prefetch of a group's messages on open (once per group). Kept separate
@@ -1240,7 +1413,7 @@ export function initGroupsView() {
   // Cover gear -> full-screen group settings. Members button -> add-member picker.
   $('groupGearBtn').onclick = showGroupSettings;
   $('membersBtn').onclick = openMemberPicker;
-  // Drive the shared title on scroll, throttled to one update per animation frame.
+  // Solidify the top bar as the cover scrolls away (one update per animation frame).
   let topbarTick = false;
   window.addEventListener('scroll', () => {
     if (topbarTick || !$('groups').classList.contains('active')) return;
@@ -1355,6 +1528,10 @@ export function initGroupsView() {
 
   // --- Group detail: Expenses / Chat tabs ---
   $('chatSend').innerHTML = icon.send({ size: 20 });
+  initGroupRubberBand();
+  // Re-place the pill (no animation) whenever the strip's width changes — first show of the
+  // screen, window resize, entering/leaving the full-screen chat layout.
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => movePill(false)).observe($('gdTabs'));
   $('gdTabs').addEventListener('click', (e) => {
     const tab = e.target.closest('.gd-tab');
     if (tab) applyGdTab(tab.dataset.tab);

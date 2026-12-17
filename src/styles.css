@@ -618,45 +618,78 @@ header h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
 .member-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .member-avatar.ge-avatar{width:42px;height:42px;font-size:17px}
 
-/* ===== Group detail cover hero ===== */
-/* The group screen has no sticky header; the cover hero replaces it. Pull it up
-   under the safe-area and out to the screen edges so it reads as a banner. */
+/* ===== Group detail: full-bleed cover + floating top bar ===== */
+/* The cover starts at the very top of the screen (under the status bar) and runs edge to
+   edge with big rounded bottom corners — an immersive header. The top bar floats over it:
+   back · group name (centred) · gear. The name lives ONLY here. */
 #groups.screen{padding-top:0}
 /* The group screen hosts a position:fixed top bar. A transform on the .screen
    ancestor (the default screen-in slide) would re-anchor that fixed bar to the
-   screen and make the shared title's measured geometry jump when the animation
-   ends — a flicker on open. Use an opacity-only entrance here (no transform). */
+   screen — use an opacity-only entrance here (no transform). */
 #groups.screen.active{animation:fade-in .25s ease}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
-.group-hero{position:relative;margin:-1.1rem -1.1rem 1rem;min-height:190px;display:flex;flex-direction:column;justify-content:flex-end;border-radius:0 0 20px 20px;overflow:hidden;box-shadow:var(--sh-md)}
-/* Legibility scrim: darken the bottom of the cover so the name + members read
-   clearly over any gradient or photo. Sits above the bg, below the content. */
-.group-hero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(to top,rgba(0,0,0,.55) 0%,rgba(0,0,0,.28) 34%,rgba(0,0,0,0) 62%)}
-.group-hero-bg{position:absolute;inset:0;background:var(--grad-accent) center/cover no-repeat;z-index:0}
-/* Fixed top bar over the cover: back + shared title + gear. It stays pinned as the
-   page scrolls; the title element travels from its big left cover pose up into the
-   small centred bar pose, driven per-frame by JS (transform + colour). The bar's
-   solid background fades in gradually via --bar-p (0 expanded → 1 collapsed). */
-.group-topbar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px;max-width:480px;margin:0 auto;pointer-events:none}
-.group-topbar > *{pointer-events:auto;position:relative;z-index:1}
-/* Gradually-appearing solid surface behind the bar. No backdrop-filter here — a
-   blur applies even at opacity 0 on WebKit/Blink, leaving a faint strip at the top;
-   the opacity-driven solid surface alone is invisible when fully expanded. */
-.group-topbar::before{content:"";position:absolute;inset:0;z-index:0;background:var(--surface);box-shadow:var(--sh-sm);opacity:var(--bar-p,0);pointer-events:none}
-/* The one shared title. Natural (collapsed) pose = small, centred, ink. JS shifts
-   it toward the big white left-aligned cover pose as p→0. Origin left so it scales
-   out from its text start edge cleanly. */
-.group-title{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 12px);text-align:center;font-size:16px;font-weight:800;letter-spacing:-.2px;line-height:38px;height:38px;color:var(--ink);white-space:nowrap;transform-origin:center;pointer-events:none;will-change:transform;z-index:1}
-.hero-btn{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border:none;border-radius:12px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .1s;background:rgba(255,255,255,calc(.22 + .78 * var(--bar-p,0)));box-shadow:0 0 0 1px rgba(0,0,0,calc(.06 * var(--bar-p,0))) inset}
-.hero-btn{color:#fff}
+.group-topbar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;gap:10px;
+  padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px;max-width:480px;margin:0 auto}
+/* Solid surface that fades in with scroll (--bar-p: 0 over the cover → 1 once scrolled).
+   Under the buttons/title (z-index 0 vs their 1). */
+.group-topbar::before{content:"";position:absolute;inset:0;z-index:0;background:var(--surface);
+  box-shadow:0 1px 0 var(--line),var(--sh-sm);opacity:var(--bar-p,0);pointer-events:none}
+.group-topbar > *{position:relative;z-index:1}
+/* Soft dark fade behind the name + buttons while the bar is still transparent over the
+   cover, so white text stays readable on light covers. Fades out as the bar solidifies. */
+.group-topbar::after{content:"";position:absolute;left:0;right:0;top:0;height:calc(100% + 26px);z-index:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(8,16,32,.62) 0%,rgba(8,16,32,.34) 58%,rgba(8,16,32,0) 100%);
+  opacity:max(0,calc(1 - var(--bar-p,0) * 1.8))}
+/* Name takes the space between the two 38px buttons, so it is dead-centre. Font size is
+   stepped down by name length in JS (fitGroupTitle). White over the cover, ink once solid. */
+.group-title{flex:1 1 auto;min-width:0;text-align:center;font-size:17px;font-weight:800;letter-spacing:-.2px;
+  line-height:38px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.35),0 2px 12px rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:color .2s,text-shadow .2s}
+.group-title.wrap{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.18;letter-spacing:-.1px}
+.hero-btn{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:38px;height:38px;border:none;border-radius:12px;
+  cursor:pointer;color:#fff;background:rgba(255,255,255,.2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  box-shadow:0 0 0 1px rgba(255,255,255,.18) inset;transition:transform .1s,background .2s,color .2s,box-shadow .2s}
 .hero-btn:active{transform:scale(.92)}
 .hero-btn svg{display:block}
-/* Members block, overlaid on the bottom of the cover (title now lives in the bar). */
-.group-hero-info{position:relative;z-index:2;padding:28px 16px 16px;display:flex;flex-direction:column;gap:8px}
-/* Button on the left, avatar stack to its right, on one row. */
-.group-members-row{display:flex;align-items:center;gap:10px}
-.group-members-btn{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;border:none;cursor:pointer;background:rgba(255,255,255,.22);color:#fff;font-size:13.5px;font-weight:700;padding:8px 16px;border-radius:var(--radius-pill);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .15s}
-.group-members-btn:hover{background:rgba(255,255,255,.34)}
+/* Once the bar is solid (scrolled, or always in chat): ink title, plain light buttons. */
+.group-topbar.scrolled .group-title{color:var(--ink);text-shadow:none}
+.group-topbar.scrolled .hero-btn{color:var(--ink-soft);background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 0 0 1px var(--line) inset}
+/* Cover: photo or gradient under a scrim (darker at the top so the white bar reads), a
+   hairline inner border, the viewer's total centred as the hero figure, members at the
+   bottom. Bleeds out of the screen padding to the edges and up under the status bar. */
+.group-hero{position:relative;isolation:isolate;margin:0 -1.1rem 1rem;min-height:calc(env(safe-area-inset-top,0px) + 232px + var(--rb-top,0px));
+  display:flex;flex-direction:column;border-radius:0 0 30px 30px;overflow:hidden;box-shadow:var(--sh-md)}
+.group-hero::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;box-shadow:inset 0 -1px 0 rgba(255,255,255,.16)}
+.group-hero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(8,16,32,.5) 0%,rgba(8,16,32,.18) 34%,rgba(8,16,32,.34) 68%,rgba(8,16,32,.56) 100%)}
+/* Rubber band (JS sets --rb-top / --rb-bot on #groups while pulled past an edge). Top: the cover
+   grows (min-height above) and everything below follows in normal flow. Bottom: all content
+   except the fixed bar slides up. The transform exists only while .rb-on so it never creates a
+   permanent containing block. The browser's own bounce/pull-to-refresh is switched off here. */
+#groups.rb-on:not(.chat-active) #groupDetail > :not(.group-topbar){transform:translateY(calc(var(--rb-bot,0px) * -1));will-change:transform}
+html:has(#groups.active:not(.chat-active)){overscroll-behavior-y:none}
+/* While the card shutters, its art + scrim stay full-size (--hh) and are simply clipped. */
+.group-hero.shuttering::before,.group-hero.shuttering::after,.group-hero.shuttering .group-hero-bg{bottom:auto;height:var(--hh)}
+.group-topbar.fading::before,.group-topbar.fading::after{transition:opacity .4s ease}
+.group-hero-bg{position:absolute;inset:0;background:var(--grad-accent) center/cover no-repeat;z-index:0}
+/* Content area starts below the bar; the total is centred in the free space and the members
+   row sits at the bottom. */
+.group-hero-info{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;
+  padding:calc(env(safe-area-inset-top,0px) + 56px) 20px 14px}
+.gh-total{margin:auto 0;display:flex;flex-direction:column;align-items:center;gap:4px;max-width:100%;
+  padding:10px 26px 12px;border-radius:20px;background:rgba(8,16,32,.38);
+  backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1);
+  box-shadow:0 0 0 1px rgba(255,255,255,.14) inset,0 10px 30px rgba(0,0,0,.18)}
+/* Small caps label ABOVE a large figure. */
+.gh-label{font-size:10.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.85)}
+.gh-amt{font-size:40px;font-weight:800;letter-spacing:-1.2px;line-height:1.08;color:#fff;font-variant-numeric:tabular-nums;
+  max-width:100%;overflow-wrap:anywhere;text-shadow:0 2px 16px rgba(0,0,0,.3)}
+.gh-cur{font-size:.52em;font-weight:600;letter-spacing:0;opacity:.85;vertical-align:.55em;margin-right:3px}
+.gh-dec{font-size:.48em;font-weight:600;letter-spacing:0;opacity:.8}
+/* Members: centred at the bottom of the cover under a hairline divider. */
+.group-members-row{display:flex;align-items:center;justify-content:center;gap:10px;align-self:stretch;padding-top:10px;border-top:1px solid rgba(255,255,255,.16)}
+.group-members-btn{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;border:none;cursor:pointer;background:rgba(255,255,255,.2);color:#fff;font-size:13px;font-weight:700;padding:7px 15px;border-radius:var(--radius-pill);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .15s}
+.group-members-btn:hover{background:rgba(255,255,255,.32)}
 .group-members-btn:active{transform:scale(.96)}
 .group-members-btn svg{display:block;vertical-align:middle}
 #groupMemberCount{display:inline-flex;align-items:center;gap:6px}
@@ -748,9 +781,6 @@ header h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
 .status-btn{border:none;cursor:pointer;font-size:10px}
 
 /* Your total-in-group card (headline figure at the top of group detail) */
-.group-total-card{display:flex;align-items:center;justify-content:space-between;background:var(--grad-accent);border-radius:var(--radius);padding:14px 18px;margin:12px 0 4px;box-shadow:var(--sh-accent)}
-.group-total-card .gt-label{font-size:13px;font-weight:600;color:rgba(255,255,255,.8)}
-.group-total-card .gt-amt{font-size:22px;font-weight:800;color:#fff;letter-spacing:-.4px}
 
 /* "You owe" summary card in group detail */
 .owe-card{background:linear-gradient(135deg,#fff 0%,#fff8f3 100%);border:1px solid #f4dccb;border-radius:var(--radius);padding:14px 16px;margin:12px 0 4px;box-shadow:var(--sh-md)}.owe-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:var(--warn);margin-bottom:8px}
@@ -994,10 +1024,19 @@ header h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
 .lock-note{font-size:11.5px;color:#a04000;background:#fdf0e8;border-radius:8px;padding:8px 10px;margin-top:10px}
 
 /* --- Group detail: Expenses / Chat tabs --- */
-.gd-tabs{display:flex;gap:4px;border-bottom:1.5px solid var(--line);margin:.2rem 0 1rem}
-.gd-tab{flex:1;padding:10px 8px;border:0;background:none;font-size:14px;font-weight:600;color:var(--ink-soft);cursor:pointer;border-bottom:2.5px solid transparent;margin-bottom:-1.5px;transition:color .15s,border-color .15s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+/* Segmented pill tabs. A single pill slides under the active tab. Its left/right insets
+   animate on different timings so it stretches then settles: the edge it moves TOWARD
+   (the "front") travels fast, the trailing edge follows a beat later. */
+.gd-tabs{position:relative;display:flex;gap:0;padding:4px;margin:.2rem 0 1rem;background:var(--bg-2);border:1px solid var(--line);border-radius:var(--radius-pill)}
+.gd-tab{position:relative;z-index:1;flex:1;padding:9px 8px;border:0;background:none;font-size:14px;font-weight:600;color:var(--ink-soft);cursor:pointer;border-radius:var(--radius-pill);transition:color .2s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .gd-tab:hover{color:var(--ink)}
-.gd-tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.gd-tab.on{color:var(--accent);font-weight:700}
+.gd-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;right:50%;border-radius:var(--radius-pill);background:var(--surface);
+  box-shadow:0 1px 2px rgba(23,26,43,.08),0 3px 10px rgba(30,58,95,.14);pointer-events:none}
+.gd-pill[data-dir="r"]{transition:right .38s cubic-bezier(.5,0,.15,1),left .64s cubic-bezier(.5,0,.15,1) .06s}
+.gd-pill[data-dir="l"]{transition:left .38s cubic-bezier(.5,0,.15,1),right .64s cubic-bezier(.5,0,.15,1) .06s}
+.gd-pill.no-anim{transition:none}
+@media (prefers-reduced-motion:reduce){.gd-pill{transition:none!important}}
 .gd-unread{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--neg,#c0392b);color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;line-height:1}
 .gd-unread[hidden]{display:none}
 
@@ -1016,10 +1055,8 @@ html:has(#groups.active.chat-active){overflow:hidden}
 #groups.chat-active #groupDetail{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 #groups.chat-active .group-hero{display:none}
 /* Top bar sits in normal flow as the first row (not floating over a cover). */
-#groups.chat-active .group-topbar{position:relative;flex:0 0 auto;max-width:none;margin:0;
-  /* match the title's height so the in-bar centered title lines up with the buttons */
-  min-height:calc(env(safe-area-inset-top,0px) + 60px)}
-#groups.chat-active .gd-tabs{flex:0 0 auto;margin:0 1.1rem}
+#groups.chat-active .group-topbar{position:relative;flex:0 0 auto;max-width:none;margin:0}
+#groups.chat-active .gd-tabs{flex:0 0 auto;margin:8px 1.1rem 8px}
 #groups.chat-active #gdPaneChat{flex:1 1 auto;min-height:0;padding:0 .9rem}
 #gdPaneChat{display:flex;flex-direction:column}
 #gdPaneChat[hidden],#gdPaneExpenses[hidden]{display:none}
