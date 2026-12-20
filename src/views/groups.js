@@ -16,10 +16,12 @@ import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
 import { confirmModal, pickSettlePayment } from '../confirm.js';
 import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
+import { skelExpenseList, skelGroupTiles, skelChat } from '../skeleton.js';
 import { resist, unresist, springStep, settled } from '../rubberband.js';
 import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
+import { effectiveTime, format12, spentTs } from '../spenttime.js';
 import { pendingProfileActions, openProfileEdit } from '../features/profile.js';
 
 // Preset icons + gradient cover themes for the group cover editor.
@@ -223,14 +225,13 @@ async function offerUpiPay(group, payeeId, amount, note) {
   }
 }
 
-// "Wed, 5 Feb · 3:42 PM" — friendly spent-on date plus the recorded time.
-function dateTimeLabel(spentOn, createdAt) {
+// "Wed, 5 Feb · 3:42 pm" — friendly spent-on date plus the time it was spent (older expenses
+// without one show when they were recorded).
+function dateTimeLabel(spentOn, createdAt, spentAt) {
   const label = friendlyDate(spentOn);
-  if (!createdAt) return label;
-  const t = new Date(createdAt);
-  if (isNaN(t)) return label;
-  const time = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
-  return `${label} · ${time}`;
+  const ms = createdAt ? new Date(createdAt).getTime() : null;
+  const time = format12(effectiveTime(spentAt, Number.isNaN(ms) ? null : ms));
+  return time ? `${label} · ${time}` : label;
 }
 
 // Which group tab is showing in the popover: 'active' | 'retired'.
@@ -246,6 +247,12 @@ const messagesLoaded = new Set();
 const chatLoading = new Map();
 
 function renderGroupList() {
+  // First cloud load still in flight: shimmering tiles instead of a misleading empty state.
+  if (state.booting && !state.groups.length) {
+    $('grpPaneActive').innerHTML = skelGroupTiles();
+    $('grpPaneRetired').innerHTML = '';
+    return;
+  }
   // Direct-split containers are not real groups — they're listed separately below.
   const realGroups = state.groups.filter((g) => !g.direct);
   const active = realGroups.filter((g) => !g.retired);
@@ -334,7 +341,7 @@ function showExpenseDetail(expId) {
   const iPaid = exp.payer_id === state.user?.id;
   const mine = splitsFor(expId).find((s) => s.debtor_id === state.user?.id);
   const who = iPaid ? 'You' : memberName(g, exp.payer_id);
-  const when = dateTimeLabel(exp.spent_on, exp.created_at);
+  const when = dateTimeLabel(exp.spent_on, exp.created_at, exp.spent_at);
   // Payer sees how they paid; a debtor sees only their own settlement method.
   const payMethod = iPaid ? exp.pay : mine && mine.pay;
 
@@ -452,7 +459,7 @@ function renderExpenseTile(e, g) {
   const delBtn = !readOnly && iPaid && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
   // Line 1: note/title. Line 2: "<Person> paid <amount>". Line 3: date · time.
   const who = iPaid ? 'You' : memberName(g, e.payer_id);
-  const when = dateTimeLabel(e.spent_on, e.created_at);
+  const when = dateTimeLabel(e.spent_on, e.created_at, e.spent_at);
   // Payment method: payer sees how they paid (e.pay); a debtor sees only
   // their own settlement method (mine.pay), never the payer's.
   const payMethod = iPaid ? e.pay : mine && mine.pay;
@@ -521,6 +528,7 @@ function renderGroupDetail() {
     $('home').classList.add('active');
     return;
   }
+  $('groups').classList.remove('skeleton-mode'); // real data has arrived
   // Cover hero: background (photo/gradient) with the name + members overlaid.
   paintCover($('groupCover'), g);
   $('groupDetailTitle').textContent = groupDisplayName(g);
@@ -592,9 +600,8 @@ function renderGroupDetail() {
     .filter((e) => e.group_id === g.id)
     .slice()
     .sort((a, b) => {
-      const at = a.created_at ? new Date(a.created_at).getTime() : new Date(a.spent_on).getTime();
-      const bt = b.created_at ? new Date(b.created_at).getTime() : new Date(b.spent_on).getTime();
-      return new Date(b.spent_on) - new Date(a.spent_on) || bt - at;
+      const ts = (e) => spentTs(e.spent_on, e.spent_at, e.created_at ? new Date(e.created_at).getTime() : null);
+      return new Date(b.spent_on) - new Date(a.spent_on) || ts(b) - ts(a);
     });
 
   // "Owed to you" summary: who still owes the current user, per person.
@@ -1114,11 +1121,33 @@ async function applyGdTab(name, { animate = true } = {}) {
   setChatComposeEnabled(!g.retired);
   joinChatPresence(g.id);
   bindChatViewport(true);
+  if (!messagesLoaded.has(g.id)) $('chatMessages').innerHTML = skelChat(); // shimmer while the first page loads
   await prefetchChat(g.id); // shares the once-guard + in-flight promise from open
   if (state.openGroupId === g.id && gdTab === 'chat') {
     renderGroupChat(g, unread);
     syncChatLayout();
   }
+}
+
+// Placeholder content for the group screen while a refresh-restored group's cloud data loads
+// (see preactivateGroups). renderGroupDetail replaces all of it, so nothing here needs undoing
+// besides the class it clears itself.
+export function showGroupSkeleton() {
+  $('groups').classList.add('skeleton-mode');
+  const dark = (w, h, extra = '') => `<span class="skel skel-on-dark" style="width:${w};height:${h}px;${extra}"></span>`;
+  $('groupDetailTitle').style.fontSize = '';
+  $('groupDetailTitle').innerHTML = dark('120px', 16, 'display:inline-block;vertical-align:middle');
+  $('groupGearBtn').innerHTML = icon.gear({ size: 20 });
+  $('groupHeroTotal').style.fontSize = '';
+  $('groupHeroTotal').innerHTML = dark('170px', 40, 'display:block;margin:4px auto 0;border-radius:12px');
+  $('groupMemberCount').innerHTML = dark('84px', 14, 'display:inline-block');
+  $('groupHeroAvatars').innerHTML = '';
+  $('groupRetiredBanner').innerHTML = '';
+  $('groupPendingBanner').innerHTML = '';
+  $('groupOwe').innerHTML = '';
+  $('groupOwedTo').innerHTML = '';
+  $('groupExpenseList').innerHTML = skelExpenseList();
+  $('groupAddBtn').closest('.fab').style.display = 'none';
 }
 
 // Open the Groups popover (list + create/join). Group detail remains a full page.
@@ -1129,7 +1158,7 @@ export function showGroups() {
     $('groupsAuthGate').style.display = 'block';
     $('groupsContent').style.display = 'none';
     $('groupsAuthGate').textContent = 'Cloud backend is not configured for this app, so group features are unavailable.';
-  } else if (!state.user) {
+  } else if (!state.user && !state.booting) {
     $('groupsAuthGate').style.display = 'block';
     $('groupsContent').style.display = 'none';
     $('groupsAuthGate').textContent = 'Sign in with Google (menu → Sign in) to create and join groups.';

@@ -1,5 +1,6 @@
 // Category-detail view: a single category's transactions for the current month.
 
+import { spentTs } from '../spenttime.js';
 import { state } from '../state.js';
 import { MN } from '../constants.js';
 import { fmt, filtered, catByName } from '../format.js';
@@ -21,7 +22,7 @@ export function renderCategoryView() {
   $('cvperiod').textContent = MN[state.cur.getMonth()] + ' ' + state.cur.getFullYear();
   const personal = filtered().filter((r) => r.cat === state.filterCat);
   const shared = sharedRowsForMonth(state.cur).filter((r) => r.cat === state.filterCat);
-  const rowTs = (r) => (r.shared ? r.ts : r.updated || r.id || new Date(r.date).getTime());
+    const rowTs = (r) => (r.shared ? r.ts : spentTs(r.date, r.time, r.updated || r.id));
   const rows = [...personal, ...shared].sort((a, b) => new Date(b.date) - new Date(a.date) || rowTs(b) - rowTs(a));
   // Total: personal + non-pending shared (owed rows excluded until settled), matching home.
   const total = personal.reduce((s, r) => s + r.amt, 0) + shared.filter((r) => !r.pending).reduce((s, r) => s + r.amt, 0);

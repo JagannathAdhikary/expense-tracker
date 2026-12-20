@@ -3,12 +3,19 @@
 
 import { state, collapsed } from '../state.js';
 import { fmt, friendlyDate, payBadge, catByName } from '../format.js';
+import { effectiveTime, format12 } from '../spenttime.js';
 import { persist } from '../storage.js';
 import { pushRecord, syncOn } from '../features/sync.js';
 import { icon } from '../icons.js';
 import { confirmModal } from '../confirm.js';
 
 // Render a list of rows grouped by date into a container element.
+// "· 1:30 pm" — when it was spent (older entries: when they were last saved).
+const timeTag = (r) => {
+  const t = format12(effectiveTime(r.time, r.shared ? null : r.updated || r.id));
+  return t ? `<span class="txn-time">${t}</span>` : '';
+};
+
 export function renderDateGroups(rows, container) {
   const groups = [];
   const seen = {};
@@ -43,7 +50,7 @@ export function renderDateGroups(rows, container) {
         <div class="txn-ico" style="background:${cat.c}20">${cat.e}</div>
         <div class="txn-info">
           <div class="txn-desc">${r.desc || cat.n}</div>
-          <div class="txn-meta">${r.meta || cat.n}${payBadge(r.pay)}</div>
+          <div class="txn-meta">${r.meta || cat.n}${payBadge(r.pay)}${timeTag(r)}</div>
         </div>
         <div class="txn-right">
           ${badge}
@@ -61,7 +68,7 @@ export function renderDateGroups(rows, container) {
         <div class="txn-ico" style="background:${cat.c}20">${cat.e}</div>
         <div class="txn-info">
           <div class="txn-desc">${r.desc || cat.n}</div>
-          <div class="txn-meta">${cat.n}${payBadge(r.pay || 'UPI')}</div>
+          <div class="txn-meta">${cat.n}${payBadge(r.pay || 'UPI')}${timeTag(r)}</div>
         </div>
         <div class="txn-amt">${fmt(r.amt)}</div>
         <div class="txn-actions row-btns">

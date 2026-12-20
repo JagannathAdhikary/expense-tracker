@@ -9,6 +9,7 @@ import { toastError, toastSuccess, toastInfo } from '../toast.js';
 import { netBetween } from '../split.js';
 import { fmt } from '../format.js';
 import { preloadImages } from '../imgutil.js';
+import { normalizeTime, isMissingSpentAt, stripSpentAt } from '../spenttime.js';
 
 // Callbacks fired after cloud data (groups/expenses/splits) is (re)loaded.
 const dataListeners = [];
@@ -435,17 +436,17 @@ export async function joinGroupByCode(code) {
 // Create a group expense plus one split row per member. The payer's own share is
 // recorded as 'done' immediately; everyone else's is 'pending' (the borrowed row).
 // `shares` is [{userId, share}] from computeSplits and sums exactly to `amount`.
-export async function saveGroupExpense({ groupId, amount, description, category, pay, spentOn, splitMode, shares }) {
+export async function saveGroupExpense({ groupId, amount, description, category, pay, spentOn, spentAt, splitMode, shares }) {
   if (!cloudEnabled() || !state.user) return false;
   if (groupIsRetired(groupId)) {
     toastError('This group is retired — reactivate it to make changes.');
     return false;
   }
-  const { data: exp, error } = await supabase
-    .from('group_expenses')
-    .insert({ group_id: groupId, payer_id: state.user.id, amount, description, category, pay, spent_on: spentOn, split_mode: splitMode })
-    .select()
-    .single();
+  const row = { group_id: groupId, payer_id: state.user.id, amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode };
+  const insert = (r) => supabase.from('group_expenses').insert(r).select().single();
+  let { data: exp, error } = await insert(row);
+  // Database without migration_spent_at.sql: retry without the time so saving still works.
+  if (isMissingSpentAt(error)) ({ data: exp, error } = await insert(stripSpentAt(row)));
   if (error) {
     toastError('Could not save group expense: ' + error.message);
     return false;
@@ -475,18 +476,17 @@ export async function saveGroupExpense({ groupId, amount, description, category,
 // Edit a group expense (payer only). Updates the expense row and rebuilds its
 // split rows from the new shares. Any share that changes resets to 'pending'
 // (except the payer's own, which stays 'done'), so re-splitting re-collects.
-export async function editGroupExpense({ expenseId, amount, description, category, pay, spentOn, splitMode, shares }) {
+export async function editGroupExpense({ expenseId, amount, description, category, pay, spentOn, spentAt, splitMode, shares }) {
   if (!cloudEnabled() || !state.user) return false;
   const existing = state.groupExpenses.find((e) => e.id === expenseId);
   if (existing && groupIsRetired(existing.group_id)) {
     toastError('This group is retired — reactivate it to make changes.');
     return false;
   }
-  const { error: uErr } = await supabase
-    .from('group_expenses')
-    .update({ amount, description, category, pay, spent_on: spentOn, split_mode: splitMode })
-    .eq('id', expenseId)
-    .eq('payer_id', state.user.id);
+  const patch = { amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode };
+  const update = (p) => supabase.from('group_expenses').update(p).eq('id', expenseId).eq('payer_id', state.user.id);
+  let { error: uErr } = await update(patch);
+  if (isMissingSpentAt(uErr)) ({ error: uErr } = await update(stripSpentAt(patch)));
   if (uErr) {
     toastError('Could not update group expense: ' + uErr.message);
     return false;

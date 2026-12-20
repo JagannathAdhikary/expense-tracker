@@ -22,9 +22,9 @@ import { initProfile, loadMyProfile, refreshUpiButton } from './features/profile
 import { initOnboarding, onboardingIfNeeded } from './features/onboarding.js';
 import { initNewGroup } from './views/newGroup.js';
 import { autoEnablePush, enablePush, disablePush, isSubscribed, pushStatus, pushSupported } from './features/push.js';
-import { initAuth, onAuthChange } from './features/auth.js';
+import { initAuth, onAuthChange, hasStoredSession } from './features/auth.js';
 import { initGroupsFeature, loadCloudData, onGroupData, subscribeRealtime, unsubscribeRealtime, joinGroupByCode } from './features/groups.js';
-import { initGroupsView, refreshGroupsView, showGroupDetail, showGroups, showGroupSettings } from './views/groups.js';
+import { initGroupsView, refreshGroupsView, showGroupDetail, showGroups, showGroupSettings, showGroupSkeleton } from './views/groups.js';
 import { renderSyncUI, onLoginSync, onSynced } from './features/sync.js';
 import { showCoachmark } from './coachmark.js';
 import { preactivateGroups, setUrlParam } from './nav.js';
@@ -130,6 +130,39 @@ initGroupsView();
 initNewGroup();
 initWhatsNew();
 
+// Skeleton boot phase. With a saved session the app has real waiting to do (restore the
+// token, then load groups + shared expenses), and until then the home totals/list are
+// incomplete — so the views draw shimmering placeholders instead. Signed-out / local-only
+// opens have nothing to wait for and show real data immediately. endBoot() is idempotent,
+// keeps the skeleton up a minimum beat so a fast response doesn't flash, and has a hard cap
+// so a dead network can't leave the app shimmering forever.
+const BOOT_MIN_MS = 450;
+const BOOT_MAX_MS = 10000;
+const bootT0 = performance.now();
+let bootEnding = null;
+if (cloudEnabled() && hasStoredSession()) {
+  state.booting = true;
+  renderHomeActions(); // header shows a shimmering avatar slot right away (not an empty bar)
+  setTimeout(() => endBoot(), BOOT_MAX_MS);
+}
+function endBoot() {
+  if (!state.booting) return Promise.resolve();
+  if (bootEnding) return bootEnding;
+  const wait = Math.max(0, BOOT_MIN_MS - (performance.now() - bootT0));
+  bootEnding = new Promise((resolve) =>
+    setTimeout(() => {
+      state.booting = false;
+      renderHomeActions(); // skeleton avatar → real buttons
+      render();
+      refreshGroupsView();
+      // The list popover may have been opened mid-boot; re-evaluate its signed-in/out gate.
+      if ($('groupsOverlay').classList.contains('open') && !state.user) showGroups();
+      resolve();
+    }, wait),
+  );
+  return bootEnding;
+}
+
 // React to sign in / out: load or clear cloud data, (un)subscribe to realtime,
 // update the header actions, and run personal-expense sync.
 onAuthChange((user) => {
@@ -138,7 +171,7 @@ onAuthChange((user) => {
   refreshUpiButton();
   updateNotifyButton();
   if (user) {
-    loadCloudData().then(() => {
+    loadCloudData().then(endBoot).then(() => {
       maybeJoinFromLink();
       maybeOpenGroupFromLink();
       // If we pre-activated the groups screen for a ?group= restore but the group
@@ -170,6 +203,7 @@ onAuthChange((user) => {
   } else {
     unsubscribeRealtime();
     loadCloudData(); // clears cloud state when logged out
+    endBoot(); // no session after all: stop shimmering, show the real (local) data
     // Signed out with a ?group= restore pending: nothing to open — don't strand the
     // user on the empty pre-activated groups screen; go home and drop the pending open.
     if (pendingOpen && $('groups').classList.contains('active') && !state.openGroupId) {
@@ -330,6 +364,7 @@ if (pendingScreen && !pendingOpen) {
   // flash before cloud data resolves. The URL already carries ?group=, so no flicker.
   // Only when cloud is enabled — otherwise there's no group to restore.
   preactivateGroups(pendingOpen.via);
+  if (state.booting) showGroupSkeleton(); // placeholders until the group's data arrives
 }
 
 // A tapped "what's new" push always opens the tutorial (bypass the version gate);

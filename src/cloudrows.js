@@ -13,6 +13,7 @@
 
 import { state } from './state.js';
 import { netBetween, simplifiedForUser } from './split.js';
+import { effectiveTime, spentTs } from './spenttime.js';
 
 const splitsByExpense = () => {
   const m = new Map();
@@ -141,8 +142,10 @@ export function sharedRows() {
       desc: exp.description || 'Group expense',
       pay: exp.pay || null,
       date: exp.spent_on,
-      // Sortable timestamp: when the expense was recorded (falls back to the date).
-      ts: exp.created_at ? new Date(exp.created_at).getTime() : new Date(exp.spent_on).getTime(),
+      // When it was spent: the stored time, else (older rows) the time it was recorded.
+      time: effectiveTime(exp.spent_at, exp.created_at ? new Date(exp.created_at).getTime() : null),
+      // Sortable timestamp of that moment (date + time of day).
+      ts: spentTs(exp.spent_on, exp.spent_at, exp.created_at ? new Date(exp.created_at).getTime() : null),
       id: exp.id,
       groupId: exp.group_id, // group this expense belongs to (for navigation)
       groupExpId: exp.id, // stable id of the group_expenses row (for edit)
