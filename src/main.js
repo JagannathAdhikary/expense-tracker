@@ -13,6 +13,8 @@ import { renderCategoryView, initCategory, showCategoryView } from './views/cate
 import { renderAnalytics, initAnalytics, showAnalytics } from './views/analytics.js';
 import { initAddEdit, renderGroupChips } from './views/addEdit.js';
 import { initHeader, renderHomeActions } from './views/header.js';
+import { initScreenRubberBand } from './views/rubber.js';
+import { initBackNav } from './backnav.js';
 import { initCategories } from './features/categories.js';
 import { initPayments } from './features/payments.js';
 import { initPreferences } from './features/preferences.js';
@@ -86,7 +88,7 @@ try {
   if (code || hadExp || pendingWhatsNew) {
     const qs = params.toString();
     const clean = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
-    window.history.replaceState({}, '', clean);
+    window.history.replaceState(window.history.state || {}, '', clean);
   }
 } catch {
   /* no-op: malformed URL */
@@ -128,7 +130,9 @@ initAuth();
 initGroupsFeature();
 initGroupsView();
 initNewGroup();
+initScreenRubberBand();
 initWhatsNew();
+initBackNav();
 
 // Skeleton boot phase. With a saved session the app has real waiting to do (restore the
 // token, then load groups + shared expenses), and until then the home totals/list are
