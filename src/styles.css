@@ -303,13 +303,13 @@ mark{background:rgba(31,138,76,.16);color:inherit;border-radius:4px;padding:0 1p
 .dt-row .date-stepper{flex:1 1 0;min-width:0;height:42px}
 .dt-row .ds-arrow{width:36px;font-size:20px}
 .dt-row .ds-label{font-size:14px}
-.time-box{position:relative;flex:0 0 auto;display:flex;align-items:center;justify-content:center;height:42px;min-width:118px;padding:0 6px 0 4px;border:1.5px solid var(--line);background:var(--surface);border-radius:var(--radius-sm);box-shadow:var(--sh-sm)}
+.time-box{position:relative;flex:0 0 auto;display:flex;align-items:center;justify-content:center;height:42px;min-width:118px;overflow:hidden;padding:0 6px 0 4px;border:1.5px solid var(--line);background:var(--surface);border-radius:var(--radius-sm);box-shadow:var(--sh-sm)}
 .time-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:100%;padding:0 8px 0 6px;border:0;background:none;color:var(--ink-soft);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:color .15s}
 .time-btn:active{opacity:.6}
 .time-btn.set{color:#1f8a4c}
 .time-reset{flex:0 0 auto;width:22px;height:22px;border:0;border-radius:50%;background:rgba(154,163,180,.22);color:var(--ink-soft);font-size:14px;line-height:1;cursor:pointer}
 .time-reset[hidden]{display:none}
-.ds-native{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:50%;bottom:0}
+.ds-native{position:absolute;width:1px;height:1px;min-width:0;max-width:1px;padding:0;border:0;overflow:hidden;opacity:0;pointer-events:none;left:50%;bottom:0}
 /* Settled | Pending 2-column split in the Transactions card */
 .split-counts{display:flex;gap:10px;margin-top:2px}
 .split-counts .sc{flex:1;display:flex;flex-direction:column;line-height:1.1}
@@ -851,6 +851,10 @@ mark{background:rgba(31,138,76,.16);color:inherit;border-radius:4px;padding:0 1p
    permanent containing block. The browser's own bounce/pull-to-refresh is switched off here. */
 #groups.rb-on:not(.chat-active) #groupDetail > :not(.group-topbar){transform:translateY(calc(var(--rb-bot,0px) * -1));will-change:transform}
 html:has(#groups.active:not(.chat-active)){overscroll-behavior-y:none}
+/* Every page: no browser pull-to-refresh / native bounce — the screens rubber-band themselves
+   (views/rubber.js sets --rb on the active screen; fixed buttons stay put). */
+html{overscroll-behavior-y:none}
+.screen.rb-on:not(#groups) > :not(.fab):not(.to-top){transform:translateY(var(--rb,0px));will-change:transform}
 /* While the card shutters, its art + scrim stay full-size (--hh) and are simply clipped. */
 .group-hero.shuttering::before,.group-hero.shuttering::after,.group-hero.shuttering .group-hero-bg{bottom:auto;height:var(--hh)}
 .group-topbar.fading::before,.group-topbar.fading::after{transition:opacity .4s ease}

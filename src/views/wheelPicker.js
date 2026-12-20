@@ -315,3 +315,10 @@ export function bindWheelPill(win, pill, getConfig, onPick, side = 'left') {
     }
   });
 }
+
+// Close an open wheel without picking (system Back). Returns whether one was open.
+export function closeWheel(cancel = true) {
+  if (!S || S.closing) return false;
+  close(cancel);
+  return true;
+}

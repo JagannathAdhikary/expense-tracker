@@ -70,7 +70,7 @@ function syncUrl(id) {
 
 function writeUrl(url) {
   const qs = url.searchParams.toString();
-  window.history.replaceState({}, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
+  window.history.replaceState(window.history.state || {}, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
 }
 
 // Set/clear one standalone param (e.g. ?list=1 while the groups list popover is open).
