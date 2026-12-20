@@ -29,6 +29,11 @@ export const state = {
   },
   newCatColor: null, // pending color while adding a category
 
+  // True from first paint until the first cloud load settles, but ONLY when a saved session
+  // exists to restore (so there's something real to wait for). Views show skeleton
+  // placeholders while it's set. See the boot controller in main.js.
+  booting: false,
+
   // --- Collaboration (cloud) ---
   user: null, // signed-in user {id,email,name,avatar} or null (local-only)
   groups: [], // groups the user belongs to: {id,name,invite_code,members:[{id,name,avatar}]}

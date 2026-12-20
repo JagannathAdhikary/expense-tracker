@@ -300,60 +300,69 @@
 <div id="add" class="screen">
   <header>
     <button class="back-btn" id="backbtn" aria-label="Back"></button>
-    <h1 id="form-title">Add expense</h1>
+    <h1 id="form-title" class="sr-only">Add expense</h1>
     <span style="width:40px"></span>
   </header>
   <div class="form">
     <div class="field" id="amtField">
-      <label>Amount (₹)</label>
       <div class="amt-wrap">
         <span class="amt-prefix">₹</span>
-        <input type="number" id="iamt" placeholder="0" inputmode="decimal"/>
+        <span class="amt-sizer" id="amtSizer" data-v="0"><input type="text" id="iamt" aria-label="Amount" placeholder="0" inputmode="decimal" autocomplete="off" enterkeyhint="done"/></span>
+      </div>
+      <div class="amt-preview" id="amtPreview" aria-live="polite"></div>
+      <button type="button" class="amt-expr" id="amtExpr" aria-label="Show the expression again"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span id="amtExprText"></span></button>
+    </div>
+    <div class="field note-field">
+      <div class="note-wrap">
+        <input type="text" id="idesc" aria-label="Note (optional)" placeholder=" " autocomplete="off" enterkeyhint="done"/>
+        <span class="note-hint" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <b>Add a note</b><i>optional</i>
+        </span>
       </div>
     </div>
-    <div class="field">
-      <label>Note <span style="font-size:11px;opacity:.5">(optional)</span></label>
-      <input type="text" id="idesc" placeholder="e.g. Swiggy, rent, SIP..."/>
-    </div>
-    <div class="field">
-      <label>Category</label>
-      <div class="chips" id="ichips"></div>
-    </div>
-    <div class="field">
-      <label>Payment type</label>
-      <div class="pay-chips" id="ipaychips"></div>
+    <div class="pick-row">
+      <div class="field pick">
+        <label id="catLbl">Category</label>
+        <div class="pick-win" id="catWin" role="button" tabindex="0" aria-haspopup="listbox" aria-labelledby="catLbl">
+          <div class="pick-ghost g-prev" id="catPrev" aria-hidden="true"></div>
+          <div class="chip cat on pick-pill" id="catPill"></div>
+          <div class="pick-ghost g-next" id="catNext" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="field pick">
+        <label id="payLbl">Payment type</label>
+        <div class="pick-win" id="payWin" role="button" tabindex="0" aria-haspopup="listbox" aria-labelledby="payLbl">
+          <div class="pick-ghost g-prev" id="payPrev" aria-hidden="true"></div>
+          <div class="pay-chip on pick-pill" id="payPill"></div>
+          <div class="pick-ghost g-next" id="payNext" aria-hidden="true"></div>
+        </div>
+      </div>
     </div>
     <div class="field" id="groupField" style="display:none">
-      <label>Split with <span style="font-size:11px;opacity:.5">(optional)</span></label>
-      <!-- In-group add: a static line instead of a picker -->
-      <div id="splitLocked" class="split-locked" style="display:none"></div>
-      <!-- Generic add: search for a group or friends, chips show the selection -->
-      <div id="splitPicker">
-        <div id="splitSelected" class="split-selected"></div>
-        <input type="text" id="splitSearch" class="split-search" placeholder="Add a group or friend…" autocomplete="off"/>
-        <div id="splitResults" class="member-results"></div>
-      </div>
-      <div id="splitConfig" style="display:none;margin-top:12px">
-        <div class="split-modes" id="isplitmode">
-          <button type="button" class="split-mode on" data-mode="equal">Equal</button>
-          <button type="button" class="split-mode" data-mode="amount">Amount</button>
-          <button type="button" class="split-mode" data-mode="percent">Percent</button>
-          <button type="button" class="split-mode" data-mode="shares">Shares</button>
-        </div>
-        <div id="splitWeights"></div>
-        <div id="splitPreview" style="font-size:12px;color:#888;margin-top:6px"></div>
-      </div>
+      <button type="button" class="split-sum" id="splitSum" aria-haspopup="dialog" aria-label="Split with">
+        <span class="split-sum-ico" id="splitSumIco"></span>
+        <b class="split-sum-title" id="splitSumText">Split with friends</b>
+        <i class="split-sum-meta" id="splitSumMeta">optional</i>
+      </button>
     </div>
     <div class="field">
-      <label>Date</label>
-      <div class="date-stepper" id="dateStepper">
-        <button type="button" class="ds-arrow" id="dsPrev" aria-label="Previous day">&#8249;</button>
-        <button type="button" class="ds-label" id="dsLabel" aria-label="Pick a date">Today</button>
-        <button type="button" class="ds-arrow" id="dsNext" aria-label="Next day">&#8250;</button>
-        <input type="date" id="idate" class="ds-native"/>
+      <label>Date &amp; time</label>
+      <div class="dt-row">
+        <div class="date-stepper" id="dateStepper">
+          <button type="button" class="ds-arrow" id="dsPrev" aria-label="Previous day">&#8249;</button>
+          <button type="button" class="ds-label" id="dsLabel" aria-label="Pick a date">Today</button>
+          <button type="button" class="ds-arrow" id="dsNext" aria-label="Next day">&#8250;</button>
+          <input type="date" id="idate" class="ds-native"/>
+        </div>
+        <div class="time-box" id="timeBox">
+          <button type="button" class="time-btn" id="timeBtn" aria-label="Spent at — tap to set the time"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="timeText">Now</span></button>
+          <button type="button" class="time-reset" id="timeReset" hidden aria-label="Use the current time">×</button>
+          <input type="time" id="itime" class="ds-native" step="60"/>
+        </div>
       </div>
     </div>
-    <button class="save-btn" id="savebtn">Save</button>
+    <button class="save-btn" id="savebtn">Add spend</button>
   </div>
 </div>
 
@@ -690,6 +699,42 @@
   </div>
 </div>
 
+<!-- Split-with dialog: blurred backdrop + card holding the picker (search, groups, friends) and the split config. -->
+<div id="splitDlg" class="split-dlg" role="dialog" aria-modal="true" aria-label="Split with">
+  <div class="split-dlg-back" id="splitDlgBack"></div>
+  <div class="split-dlg-card" id="splitDlgCard">
+    <div class="split-dlg-inner" id="splitDlgInner">
+      <div class="split-dlg-body">
+        <div id="splitPicker">
+          <div id="splitSelected" class="split-selected"></div>
+          <label class="split-search-wrap" id="splitSearchWrap">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="split-input-box"><span class="split-ghost" id="splitGhost" aria-hidden="true"><i></i><b></b></span><input type="text" id="splitSearch" class="split-search" placeholder="Search a group or friends" aria-label="Search a group or friends" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"/></span>
+          </label>
+          <div id="splitResults" class="member-results"></div>
+        </div>
+        <div id="splitConfig" style="display:none;margin-top:12px">
+          <div class="split-modes" id="isplitmode">
+            <button type="button" class="split-mode on" data-mode="equal">Equal</button>
+            <button type="button" class="split-mode" data-mode="amount">Amount</button>
+            <button type="button" class="split-mode" data-mode="percent">Percent</button>
+            <button type="button" class="split-mode" data-mode="shares">Shares</button>
+          </div>
+          <div id="splitWeights"></div>
+          <div id="splitPreview" style="font-size:12px;color:#888;margin-top:6px"></div>
+        </div>
+      </div>
+      <button type="button" class="save-btn split-dlg-done" id="splitDlgDone">Split</button>
+    </div>
+  </div>
+</div>
+<div id="calcBar" class="calc-bar" aria-label="Calculator keys">
+  <button type="button" data-k="+" aria-label="plus">+</button>
+  <button type="button" data-k="−" aria-label="minus">−</button>
+  <button type="button" data-k="×" aria-label="times">×</button>
+  <button type="button" data-k="÷" aria-label="divide">÷</button>
+  <button type="button" data-k="%" aria-label="percent">%</button>
+</div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

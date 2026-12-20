@@ -69,7 +69,7 @@ function renderAuthUI() {
 // True when Supabase has a persisted session in localStorage (key looks like
 // `sb-<ref>-auth-token`). Lets us show the "signing you back in…" hint only when
 // there's genuinely a session to restore, not for first-time / logged-out users.
-function hasStoredSession() {
+export function hasStoredSession() {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);

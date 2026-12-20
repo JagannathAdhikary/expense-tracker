@@ -12,45 +12,94 @@ import { computeSplits } from '../split.js';
 import { saveGroupExpense, editGroupExpense, updateMySplitMeta, updateGroupExpenseMeta, isGroupRetired, myFriends, findUserByPhone, findOrCreateDirectSplit } from '../features/groups.js';
 import { groupCoverBg } from './groups.js';
 import { matchFriends } from '../friends.js';
+import { splitParts, summarizeSplit } from '../splitSummary.js';
+import { hhmm, normalizeTime, effectiveTime, format12 } from '../spenttime.js';
+import { esc, highlight, topMatch, completionFor, sharedGroupNames } from '../splitSearch.js';
 import { pushRecord, syncOn } from '../features/sync.js';
 import { expenseHasPayment } from '../cloudrows.js';
 import { toastError, toastSuccess } from '../toast.js';
 import { navTo, navBack } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
+import { readAmount, initAmountCalc, onAmountChange } from './amountCalc.js';
+import { bindWheelPill } from './wheelPicker.js';
 
+// The screen has no visible title (the Save button says what it does); the h1 stays for screen readers.
+// The button reads "Add spend ₹250" / "Update ₹250" and follows the amount as you type.
+let formTitle = 'Add expense';
+function setFormTitle(t) {
+  formTitle = t;
+  $('form-title').textContent = t;
+  renderSaveLabel();
+}
+function renderSaveLabel() {
+  const btn = $('savebtn');
+  if (!btn || btn.disabled) return; // mid-save shows "Saving…"
+  if (/^Personalize/.test(formTitle)) {
+    btn.textContent = 'Save';
+    return;
+  }
+  const amt = readAmount();
+  const verb = /^Edit/.test(formTitle) ? 'Update' : 'Add spend';
+  btn.textContent = amt > 0 ? `${verb} ${amt % 1 === 0 ? '₹' + amt.toLocaleString('en-IN') : fmt(amt)}` : verb;
+}
+
+// Category / Payment are shown as a single pill each (the selection); tapping or dragging
+// it opens the cycle wheel (wheelPicker.js) of every option. These keep the pills in sync.
 export function renderCatChips() {
-  // Selected category first so it's visible without scrolling the horizontal row.
-  const cats = [...state.CATS].sort((a, b) => (a.n === state.selCat ? -1 : b.n === state.selCat ? 1 : 0));
-  const html =
-    cats.map((c) => `<div class="chip${c.n === state.selCat ? ' on' : ''}" data-cat="${c.n}">${c.e} ${c.n}</div>`).join('') +
-    `<div class="chip add-chip" id="addCatChip">＋ New</div>`;
-  $('ichips').innerHTML = html;
+  const c = state.CATS.find((x) => x.n === state.selCat);
+  $('catPill').textContent = c ? `${c.e} ${c.n}` : state.selCat || '';
+  $('catPill').style.setProperty('--cc', c?.c || '#808B96'); // the pill echoes the category's own colour, like the payment pill does
+  renderPeek('cat', catWheelConfig());
 }
 
 export function renderPayChips() {
-  // Selected payment first (same reason). Built-in pay names keep their color
-  // classes via data-pay; custom ones get pay-custom.
-  const pays = [...state.PAYS].sort((a, b) => (a.n === state.selPay ? -1 : b.n === state.selPay ? 1 : 0));
-  const html =
-    pays.map((p) => {
-      const cls = 'pay-chip' + (BUILTIN_PAYS.includes(p.n) ? '' : ' pay-custom') + (p.n === state.selPay ? ' on' : '');
-      return `<div class="${cls}" data-pay="${p.n}">${p.e || '💰'} ${p.n}</div>`;
-    }).join('') + `<div class="pay-chip add-chip" id="addPayChip">＋ New</div>`;
-  $('ipaychips').innerHTML = html;
+  const p = state.PAYS.find((x) => x.n === state.selPay);
+  const pill = $('payPill');
+  pill.textContent = p ? `${p.e || '💰'} ${p.n}` : state.selPay || '';
+  pill.dataset.pay = state.selPay || '';
+  pill.classList.toggle('pay-custom', !BUILTIN_PAYS.includes(state.selPay));
+  renderPeek('pay', payWheelConfig());
 }
 
 export function setPayChip(pay) {
   state.selPay = pay;
-  document.querySelectorAll('#ipaychips .pay-chip').forEach((c) => c.classList.toggle('on', c.dataset.pay === pay && !c.classList.contains('add-chip')));
+  renderPayChips();
 }
 
-// Snap both horizontal chip strips back to the start when the form (re)opens.
-// The selected chip is already sorted first (renderCatChips/renderPayChips), so
-// scrollLeft=0 reveals it — otherwise the browser can retain a prior scroll offset
-// from the last time the form was used, hiding the selection off-screen.
-function resetChipScroll() {
-  $('ichips').scrollLeft = 0;
-  $('ipaychips').scrollLeft = 0;
+// The faded halves of the previous / next option peeking above and below the selected pill
+// (a hint that it scrolls). They follow the wheel's cyclic order over the real options.
+function renderPeek(prefix, cfg) {
+  // Only real options peek in (the wheel's trailing "＋ New" action never does).
+  const items = cfg.items.filter((it) => it.key !== '__new');
+  const selected = Math.min(cfg.selected, items.length - 1);
+  const n = items.length;
+  [['Prev', (selected - 1 + n) % n], ['Next', (selected + 1) % n]].forEach(([which, idx]) => {
+    const el = $(prefix + which);
+    const it = items[idx];
+    el.className = 'pick-ghost ' + (it.cls || '') + (which === 'Prev' ? ' g-prev' : ' g-next');
+    el.textContent = n > 1 ? it.label : '';
+    if (it.attrs?.['data-pay']) el.dataset.pay = it.attrs['data-pay'];
+    else delete el.dataset.pay;
+    if (it.attrs?.style) el.setAttribute('style', it.attrs.style);
+    else el.removeAttribute('style');
+  });
+}
+
+function catWheelConfig() {
+  const items = state.CATS.map((c) => ({ key: c.n, label: `${c.e} ${c.n}`, cls: 'chip cat', attrs: { style: `--cc:${c.c || '#808B96'}` } }));
+  items.push({ key: '__new', label: '＋ New', cls: 'chip add-chip' });
+  return { items, selected: Math.max(0, state.CATS.findIndex((c) => c.n === state.selCat)) };
+}
+
+function payWheelConfig() {
+  const items = state.PAYS.map((p) => ({
+    key: p.n,
+    label: `${p.e || '💰'} ${p.n}`,
+    cls: 'pay-chip' + (BUILTIN_PAYS.includes(p.n) ? '' : ' pay-custom'),
+    attrs: { 'data-pay': p.n },
+  }));
+  items.push({ key: '__new', label: '＋ New', cls: 'pay-chip add-chip' });
+  return { items, selected: Math.max(0, state.PAYS.findIndex((p) => p.n === state.selPay)) };
 }
 
 // After a save that returns to the home list, arrange for that entry to be scrolled
@@ -108,24 +157,146 @@ export function renderGroupChips() {
   }
   field.style.display = 'block';
 
-  // Adding from a group's detail page: locked to that group, no picker.
+  // Adding from a group's detail page: locked to that group — the dialog shows no picker, only the split options.
   if (state.groupPickLocked && state.selGroup) {
-    const g = state.groups.find((x) => x.id === state.selGroup);
-    $('splitLocked').style.display = '';
-    $('splitLocked').innerHTML = `<span class="split-locked-ico">👥</span> Splitting in <strong>${g ? g.name : 'group'}</strong>`;
     $('splitPicker').style.display = 'none';
     renderSplitConfig();
     return;
   }
-  $('splitLocked').style.display = 'none';
   $('splitPicker').style.display = '';
   // A group is a single, exclusive choice — once picked, hide the search input +
   // results entirely (no friends can be added). Removing the group chip brings it back.
   const groupChosen = !!state.selGroup;
-  $('splitSearch').style.display = groupChosen ? 'none' : '';
+  $('splitSearchWrap').style.display = groupChosen ? 'none' : '';
   if (groupChosen) $('splitResults').innerHTML = '';
   renderSplitSelected();
   if (!groupChosen) renderSplitResults();
+  renderSplitConfig();
+}
+
+const SPLIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+
+// The one-line "Split with" row on the form (the picker + options live in the dialog).
+function renderSplitSummary() {
+  const g = state.selGroup ? state.groups.find((x) => x.id === state.selGroup) : null;
+  const friends = [...(state.splitFriends?.values() || [])];
+  const total = splitMembers().length;
+  const opts = {
+    groupName: state.selGroup ? g?.name || 'Group' : null,
+    friendNames: friends.map((f) => f.name),
+    count: activeSplitMembers().length,
+    total,
+    mode: state.selSplitMode,
+  };
+  const { title, meta } = splitParts(opts);
+  $('splitSumText').textContent = title;
+  $('splitSumMeta').textContent = meta;
+  $('splitSum').setAttribute('aria-label', 'Split with: ' + summarizeSplit(opts));
+  const ico = $('splitSumIco');
+  if (g) ico.innerHTML = `<span class="split-group-ico" style="${groupCoverBg(g)}"></span>`;
+  else if (friends.length) ico.innerHTML = friends.slice(0, 3).map((f) => avatarDot(f)).join('');
+  else ico.innerHTML = SPLIT_ICON;
+  $('splitSum').classList.toggle('has', !!total);
+}
+
+// ---- Split dialog: the summary row morphs into a blurred-backdrop card holding the picker + options ----
+const dlgOpen = () => $('splitDlg').classList.contains('open');
+let dlgBusy = false;
+const EASE = 'cubic-bezier(.22,.8,.24,1)';
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// Play the card between "exactly the row" and "full dialog": the (already laid-out) card is slid so
+// its centre sits on the row's centre and clipped down to the row's size, then eased to its real
+// place and shape — nothing is scaled, so text never distorts. `reverse` plays it back into the row.
+function morph(reverse) {
+  const row = $('splitSum').getBoundingClientRect();
+  const card = $('splitDlgCard').getBoundingClientRect();
+  const dx = row.left + row.width / 2 - (card.left + card.width / 2);
+  const dy = row.top + row.height / 2 - (card.top + card.height / 2);
+  const ix = Math.max(0, (card.width - row.width) / 2);
+  const iy = Math.max(0, (card.height - row.height) / 2);
+  const opts = { duration: reverse ? 260 : 380, easing: EASE, direction: reverse ? 'reverse' : 'normal' };
+  const a = $('splitDlgCard').animate(
+    [
+      { transform: `translate(${dx}px,${dy}px)`, opacity: 0 },
+      { opacity: 1, offset: 0.3 },
+      { transform: 'none', opacity: 1 },
+    ],
+    opts,
+  );
+  $('splitDlgInner').animate(
+    [{ clipPath: `inset(${iy}px ${ix}px round 14px)` }, { clipPath: 'inset(0px 0px round 24px)' }],
+    opts,
+  );
+  // The contents arrive a beat later, once the card has grown past the row's size.
+  $('splitDlgInner').querySelectorAll('.split-dlg-body, .split-dlg-done').forEach((el) =>
+    el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], opts),
+  );
+  $('splitDlgBack').animate([{ opacity: 0 }, { opacity: 1 }], { duration: opts.duration, direction: opts.direction, easing: 'ease' });
+  return a.finished.catch(() => {});
+}
+
+function openSplitDialog() {
+  if (dlgBusy || dlgOpen()) return;
+  $('splitDlg').classList.add('open');
+  groupsOpen = false;
+  state.splitPanelOpen = true;
+  renderSplitResults();
+  renderSplitConfig();
+  $('splitSum').style.visibility = 'hidden'; // the row *becomes* the card
+  fitDlg();
+  if (!calm()) morph(false);
+  // Land in the search box (inside this tap, so phones raise the keyboard) — unless the picker is hidden.
+  if ($('splitPicker').style.display !== 'none' && $('splitSearchWrap').style.display !== 'none') $('splitSearch').focus({ preventScroll: true });
+}
+// Keep the card centred in what's actually visible when the on-screen keyboard is up.
+function fitDlg() {
+  const d = $('splitDlg');
+  const vv = window.visualViewport;
+  if (!vv || !dlgOpen()) {
+    d.style.top = d.style.height = '';
+    return;
+  }
+  d.style.top = vv.offsetTop + 'px';
+  d.style.height = vv.height + 'px';
+}
+async function closeSplitDialog() {
+  if (!dlgOpen() || dlgBusy) return;
+  dlgBusy = true;
+  $('splitSearch').blur();
+  renderSplitSummary(); // so the row shows its new text as the card settles into it
+  if (!calm()) await morph(true);
+  $('splitDlg').classList.remove('open');
+  fitDlg();
+  $('splitSum').style.visibility = '';
+  state.splitPanelOpen = false;
+  $('splitSearch').value = '';
+  renderGroupChips();
+  dlgBusy = false;
+}
+
+// Shared helpers for picking a group / adding a friend.
+function pickGroup(id) {
+  // A group is exclusive: replace any friends and collapse the picker.
+  groupsOpen = false; // the coins come back collapsed if the group is cleared
+  state.selGroup = id;
+  state.splitFriends = new Map();
+  state.splitWeights = {};
+  state.splitPanelOpen = false;
+  $('splitSearch').value = '';
+  renderGroupChips();
+}
+function addFriend(f) {
+  state.selGroup = null;
+  state.splitFriends.set(f.id, f);
+  state.splitWeights = {};
+  $('splitSearch').value = '';
+}
+function pickFriend(f) {
+  addFriend(f);
+  state.splitPanelOpen = true;
+  renderSplitSelected();
+  renderSplitResults(); // the picked friend drops out of the list
   renderSplitConfig();
 }
 
@@ -141,23 +312,101 @@ function renderSplitSelected() {
   const friends = [...(state.splitFriends?.values() || [])];
   wrap.innerHTML = friends
     .map(
-      (f) => `<span class="split-friend-chip" title="${f.name}">
-        ${f.avatar ? `<img class="split-friend-av" src="${f.avatar}" alt="${f.name}" referrerpolicy="no-referrer"/>` : `<span class="split-friend-av">${(f.name || '?').charAt(0).toUpperCase()}</span>`}
-        <button class="split-friend-x" data-remove-friend="${f.id}" aria-label="Remove ${f.name}">×</button>
+      (f) => `<span class="split-friend-chip" title="${esc(f.name)}">
+        ${f.avatar ? `<img class="split-friend-av" src="${esc(f.avatar)}" alt="" referrerpolicy="no-referrer"/>` : `<span class="split-friend-av">${esc((f.name || '?').charAt(0).toUpperCase())}</span>`}
+        <span class="split-friend-name">${esc((f.name || '').split(' ')[0])}</span>
+        <button class="split-friend-x" data-remove-friend="${f.id}" aria-label="Remove ${esc(f.name)}">×</button>
       </span>`,
     )
     .join('');
 }
 
-// The split-with results panel: hidden until the user focuses the search box. When
-// open it shows a horizontal-scrolling strip of groups (icon + name) and, below, a
-// vertical list of friends (~3 visible, scrollable). Typing filters both.
+// Who can be picked: real groups + friends not already chosen.
+function splitPool() {
+  const chosen = state.splitFriends || new Map();
+  return { groups: state.groups.filter((g) => !g.retired && !g.direct), friends: myFriends().filter((f) => !chosen.has(f.id)) };
+}
+
+// Grey "auto-fill" text after what's been typed (e.g. "go" + "a Trip"). Tab / → accepts it, Enter picks it.
+function currentCompletion() {
+  const v = $('splitSearch').value;
+  if (!v.trim() || v !== v.trimStart()) return { m: null, rest: '' };
+  const m = topMatch({ q: v, ...splitPool() });
+  return { m, rest: completionFor(v, m) };
+}
+function updateGhost() {
+  const g = $('splitGhost');
+  g.firstElementChild.textContent = $('splitSearch').value;
+  g.lastElementChild.textContent = currentCompletion().rest;
+}
+
+let groupsOpen = false; // the Groups strip is expanded (otherwise a stack of "coins")
+
+// Lay out the horizontal group strip so any chip can sit in the middle, and keep the middle one
+// highlighted as it scrolls. `focusId` (the best search match) starts centred.
+function layoutStrip(focusId) {
+  const strip = $('splitStrip');
+  const chips = strip ? [...strip.children] : [];
+  if (!chips.length) return;
+  const w = strip.clientWidth;
+  strip.style.paddingLeft = Math.max(0, (w - chips[0].offsetWidth) / 2) + 'px';
+  strip.style.paddingRight = Math.max(0, (w - chips[chips.length - 1].offsetWidth) / 2) + 'px';
+  const mark = () => {
+    const mid = strip.scrollLeft + w / 2;
+    let best = chips[0];
+    let bd = Infinity;
+    chips.forEach((c) => {
+      const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < bd) [best, bd] = [c, d];
+    });
+    chips.forEach((c) => c.classList.toggle('mid', c === best));
+  };
+  // Start on the best match, else the middle group — so there's something to scroll to on both sides.
+  const focus = (focusId && chips.find((c) => c.dataset.pickGroup === focusId)) || chips[Math.floor((chips.length - 1) / 2)];
+  if (focus) strip.scrollLeft = focus.offsetLeft + focus.offsetWidth / 2 - w / 2;
+  let raf = 0;
+  strip.addEventListener('scroll', () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(mark);
+  }, { passive: true });
+  mark();
+}
+
+// Open the Groups strip: the coins fan out from the middle to either side.
+function expandGroups() {
+  const box = $('splitGroups');
+  if (!box || box.classList.contains('open')) return;
+  groupsOpen = true;
+  box.classList.add('open');
+  box.querySelector('.split-sec-btn').setAttribute('aria-expanded', 'true');
+  const strip = $('splitStrip');
+  if (calm()) return;
+  // The coins spread sideways (no vertical movement) as the chips fan out to meet them.
+  const coins = [...box.querySelectorAll('.split-coin')];
+  coins.forEach((c, i) => c.animate([{ transform: 'none' }, { transform: `translateX(${(i - (coins.length - 1) / 2) * 60}px) scale(1.1)` }], { duration: 320, easing: 'cubic-bezier(.2,.9,.25,1)' }));
+  const mid = strip.scrollLeft + strip.clientWidth / 2;
+  [...strip.children].forEach((c) => {
+    const dx = mid - (c.offsetLeft + c.offsetWidth / 2);
+    // (one keyframe → it ends on the chip's real styled state)
+    c.animate([{ transform: `translateX(${dx}px) scale(.35)`, opacity: 0 }], { duration: 440, easing: 'cubic-bezier(.2,.9,.25,1)', delay: Math.min(Math.abs(dx) / 12, 70), fill: 'backwards' });
+  });
+}
+function collapseGroups() {
+  const box = $('splitGroups');
+  if (!box) return;
+  groupsOpen = false;
+  box.classList.remove('open');
+  box.querySelector('.split-sec-btn').setAttribute('aria-expanded', 'false');
+}
+
+// The picker body: groups (a stack of coins that opens into a scroll strip), then friends. Live-filters as you type.
 async function renderSplitResults() {
   const seq = ++splitSearchSeq;
   const q = $('splitSearch').value.trim();
   const out = $('splitResults');
+  updateGhost();
   // Closed (not focused) and nothing typed -> show nothing.
-  if (!state.splitPanelOpen && !q) {
+  if (!state.splitPanelOpen && !q && !dlgOpen()) {
     out.innerHTML = '';
     return;
   }
@@ -167,37 +416,56 @@ async function renderSplitResults() {
     return;
   }
   const chosen = state.splitFriends || new Map();
-  const groups = state.groups.filter((g) => !g.retired && !g.direct);
-  const groupMatches = q ? groups.filter((g) => g.name.toLowerCase().includes(q.toLowerCase())) : groups;
-  let friends = myFriends().filter((f) => !chosen.has(f.id));
-  if (q) friends = matchFriends(friends, q);
+  const pool = splitPool();
+  const groupMatches = q ? pool.groups.filter((g) => g.name.toLowerCase().includes(q.toLowerCase())) : pool.groups;
+  let friends = q ? matchFriends(pool.friends, q) : pool.friends;
+  const best = q ? topMatch({ q, groups: pool.groups, friends: pool.friends }) : null;
 
-  // Horizontal group strip.
-  const groupStrip = groupMatches.length
-    ? `<div class="split-groups-strip">${groupMatches
-        .map(
-          (g) => `<button class="split-group-chip" data-pick-group="${g.id}">
-            <span class="split-group-ico" style="${groupCoverBg(g)}"></span>
-            <span class="split-group-name">${g.name}</span>
-          </button>`,
-        )
-        .join('')}</div>`
-    : '';
+  const friendRow = (f, sub) =>
+    `<button class="member-result friend-row${best?.kind === 'friend' && best.id === f.id ? ' best' : ''}" data-pick-friend="${f.id}" data-name="${encodeURIComponent(f.name)}" data-avatar="${f.avatar ? encodeURIComponent(f.avatar) : ''}">${avatarDot(f)}<span class="fr-main"><span class="fr-name">${highlight(f.name, q)}</span><span class="fr-sub">${esc(sub)}</span></span><span class="member-add-plus">+</span></button>`;
 
-  // Vertical friends list (scrollable; ~3 rows tall via CSS).
-  let friendRows = friends
-    .map((f) => `<button class="member-result" data-pick-friend="${f.id}" data-name="${encodeURIComponent(f.name)}" data-avatar="${f.avatar ? encodeURIComponent(f.avatar) : ''}">${avatarDot(f)}<span class="member-row-name">${f.name}</span><span class="member-add-plus">+</span></button>`)
-    .join('');
+  // Groups. Searching → a vertical list of matches (like friends). Otherwise a stack of "coins" in the
+  // middle that fans out left/right into a scroll strip.
+  let groupHtml = '';
+  if (groupMatches.length && q) {
+    const rows = groupMatches
+      .map((g) => {
+        const n = (g.members || []).length;
+        return `<button type="button" class="member-result friend-row group-row${best?.kind === 'group' && best.id === g.id ? ' best' : ''}" data-pick-group="${g.id}"><span class="split-group-ico" style="${groupCoverBg(g)}"></span><span class="fr-main"><span class="fr-name">${highlight(g.name, q)}</span><span class="fr-sub">${n} ${n === 1 ? 'person' : 'people'}</span></span><span class="member-add-plus">+</span></button>`;
+      })
+      .join('');
+    groupHtml = `<div class="split-sec">Groups<i class="split-sec-n">${groupMatches.length}</i></div><div class="split-friends-list">${rows}</div>`;
+  } else if (groupMatches.length) {
+    const open = groupsOpen;
+    const coins =
+      groupMatches.slice(0, 5).map((g) => `<span class="split-coin" style="${groupCoverBg(g)}"></span>`).join('') +
+      (groupMatches.length > 5 ? `<span class="split-coin more">+${groupMatches.length - 5}</span>` : '');
+    const chips = groupMatches
+      .map((g) => `<button type="button" class="split-group-chip" data-pick-group="${g.id}"><span class="split-group-ico" style="${groupCoverBg(g)}"></span><span class="split-group-name">${esc(g.name)}</span></button>`)
+      .join('');
+    groupHtml = `<div class="split-groups${open ? ' open' : ''}" id="splitGroups">
+      <button type="button" class="split-sec split-sec-btn" data-groups-toggle aria-expanded="${open}"><span>Groups</span><i class="split-sec-n">${groupMatches.length}</i><svg class="split-sec-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="split-groups-body"><button type="button" class="split-stack" data-groups-stack aria-label="Show ${groupMatches.length} groups">${coins}</button>
+      <div class="split-groups-strip" id="splitStrip">${chips}</div></div>
+    </div>`;
+  }
+
+  let friendRows = friends.map((f) => friendRow(f, sharedGroupNames(f.id, state.groups).join(' · ') || 'Direct splits')).join('');
   if (!friendRows && q && q.replace(/\D/g, '').length >= 10) {
     const u = await findUserByPhone(q);
     if (seq !== splitSearchSeq) return;
-    if (u && !chosen.has(u.id)) friendRows = `<button class="member-result" data-pick-friend="${u.id}" data-name="${encodeURIComponent(u.name)}" data-avatar="${u.avatar ? encodeURIComponent(u.avatar) : ''}">${avatarDot(u)}<span class="member-row-name">${u.name}</span><span class="member-add-plus">+</span></button>`;
+    if (u && !chosen.has(u.id)) {
+      friends = [u];
+      friendRows = friendRow(u, 'On the app');
+    }
   }
-  const friendsList = friendRows ? `<div class="split-friends-list">${friendRows}</div>` : '';
+  const friendHtml = friendRows ? `<div class="split-sec">Friends<i class="split-sec-n">${friends.length}</i></div><div class="split-friends-list">${friendRows}</div>` : '';
 
-  let html = groupStrip + friendsList;
+  let html = groupHtml + friendHtml;
   if (!html) html = '<div class="member-empty">No match. Search a group name, friend, or mobile number.</div>';
-  if (seq === splitSearchSeq) out.innerHTML = html;
+  if (seq !== splitSearchSeq) return;
+  out.innerHTML = html;
+  layoutStrip();
 }
 
 function avatarDot(f) {
@@ -210,6 +478,7 @@ function avatarDot(f) {
 function renderSplitConfig() {
   const cfg = $('splitConfig');
   const members = splitMembers();
+  renderSplitSummary();
   if (!members.length) {
     cfg.style.display = 'none';
     return;
@@ -282,7 +551,7 @@ function autoFillLastWeight(changed) {
   if (!target) return;
 
   const filledSum = inputs.filter((i) => i !== target).reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-  const cap = state.selSplitMode === 'percent' ? 100 : parseFloat($('iamt').value) || 0;
+  const cap = state.selSplitMode === 'percent' ? 100 : readAmount() || 0;
   const remainder = Math.max(0, Math.round((cap - filledSum) * 100) / 100);
   target.value = remainder;
   state.splitWeights[target.dataset.member] = remainder;
@@ -300,7 +569,7 @@ function renderSplitPreview() {
     return;
   }
   el.style.color = '';
-  const amt = parseFloat($('iamt').value);
+  const amt = readAmount();
   if (!members.length || !amt || amt <= 0) {
     el.textContent = '';
     return;
@@ -348,15 +617,15 @@ export function showAdd() {
   $('iamt').disabled = false;
   const note0 = $('groupLockNote');
   if (note0) note0.style.display = 'none';
-  $('form-title').textContent = 'Add expense';
+  setFormTitle('Add expense');
   renderCatChips();
   renderPayChips();
-  resetChipScroll();
   renderGroupChips();
   $('iamt').value = '';
   $('idesc').value = '';
   $('idate').value = isoDay(new Date());
   syncDateLabel();
+  setSpentTime(null);
   navTo('add'); // records the previous screen so Back/Save can return to it
   setTimeout(() => $('iamt').focus(), 100);
 }
@@ -396,7 +665,7 @@ export function showEdit(id) {
   if (state.selPay && !state.PAYS.find((p) => p.n === state.selPay)) {
     state.PAYS.push({ n: state.selPay, e: '💰' });
   }
-  $('form-title').textContent = 'Edit expense';
+  setFormTitle('Edit expense');
   // Allow tagging a group to MOVE this personal expense into a group.
   state.selGroup = null;
   state.splitFriends = new Map();
@@ -407,12 +676,12 @@ export function showEdit(id) {
   state.splitAutoId = null;
   renderCatChips();
   renderPayChips();
-  resetChipScroll();
   renderGroupChips();
   $('iamt').value = r.amt;
   $('idesc').value = r.desc || '';
   $('idate').value = r.date;
   syncDateLabel();
+  setSpentTime(effectiveTime(r.time, r.updated || r.id)); // older entries: when they were last saved
   navTo('add');
   setTimeout(() => $('iamt').focus(), 100);
 }
@@ -450,15 +719,15 @@ export function openEditGroup(gid) {
   if (!state.CATS.find((c) => c.n === state.selCat)) {
     state.CATS.push({ n: state.selCat, e: '📦', c: '#808B96' });
   }
-  $('form-title').textContent = 'Edit group expense';
+  setFormTitle('Edit group expense');
   renderCatChips();
   renderPayChips();
-  resetChipScroll();
   renderGroupChips();
   $('iamt').value = exp.amount;
   $('idesc').value = exp.description || '';
   $('idate').value = exp.spent_on;
   syncDateLabel();
+  setSpentTime(effectiveTime(exp.spent_at, exp.created_at ? new Date(exp.created_at).getTime() : null));
   // When a payment has already been made, lock the money-affecting fields.
   applyGroupLock();
   navTo('add');
@@ -483,14 +752,13 @@ export function openEditMySplit(splitId) {
     state.CATS.push({ n: state.selCat, e: '📦', c: '#808B96' });
   }
   state.selPay = split.pay || initialPay();
-  $('form-title').textContent = 'Personalize expense';
+  setFormTitle('Personalize expense');
   // Hide amount + group/split; show only category, payment, note.
   $('amtField').style.display = 'none';
   $('groupField').style.display = 'none';
   $('idate').closest('.field').style.display = 'none';
   renderCatChips();
   renderPayChips();
-  resetChipScroll();
   $('idesc').value = split.note || exp?.description || '';
   navTo('add');
 }
@@ -520,6 +788,46 @@ function applyGroupLock() {
   } else if (note) {
     note.style.display = 'none';
   }
+}
+
+// ---- Spent time ("HH:MM", no seconds) ---------------------------------------
+// Untouched it reads "Now" and the moment you save is used; set it (or edit an entry that has one)
+// and that time is kept. The native <input type="time" id="itime"> holds the value.
+let timeSet = false;
+function syncTimeLabel() {
+  const v = normalizeTime($('itime').value);
+  $('timeText').textContent = timeSet && v ? format12(v) : 'Now';
+  $('timeReset').hidden = !(timeSet && v);
+  $('timeBtn').classList.toggle('set', timeSet && !!v);
+}
+function setSpentTime(t) {
+  const v = normalizeTime(t);
+  $('itime').value = v || '';
+  timeSet = !!v;
+  syncTimeLabel();
+}
+const spentTimeToSave = () => (timeSet && normalizeTime($('itime').value)) || hhmm();
+
+function initTimePicker() {
+  $('timeBtn').onclick = () => {
+    const inp = $('itime');
+    if (!inp.value) inp.value = hhmm(); // the picker opens on the current time
+    if (typeof inp.showPicker === 'function') {
+      try {
+        inp.showPicker();
+        return;
+      } catch {
+        /* fall through */
+      }
+    }
+    inp.focus();
+    inp.click();
+  };
+  $('itime').addEventListener('change', () => {
+    timeSet = !!normalizeTime($('itime').value);
+    syncTimeLabel();
+  });
+  $('timeReset').onclick = () => setSpentTime(null);
 }
 
 // ---- Date stepper ---------------------------------------------------------
@@ -591,6 +899,7 @@ function initDateStepper() {
 export function initAddEdit() {
   $('addbtn').onclick = showAdd;
   initDateStepper();
+  initTimePicker();
 
   $('backbtn').onclick = () => {
     // Return to whichever screen opened the form (home, category, group detail…).
@@ -598,70 +907,73 @@ export function initAddEdit() {
     renderForScreen(to);
   };
 
-  $('ichips').addEventListener('click', (e) => {
-    if (e.target.closest('#addCatChip')) {
-      openCatModal();
-      return;
-    }
-    const chip = e.target.closest('.chip');
-    if (!chip || chip.classList.contains('add-chip')) return;
-    state.selCat = chip.dataset.cat;
-    document.querySelectorAll('#ichips .chip').forEach((c) => c.classList.toggle('on', c === chip));
-  });
+  bindWheelPill($('catWin'), $('catPill'), catWheelConfig, (it) => {
+    if (it.key === '__new') return openCatModal();
+    state.selCat = it.key;
+    renderCatChips();
+  }, 'left');
+  bindWheelPill($('payWin'), $('payPill'), payWheelConfig, (it) => {
+    if (it.key === '__new') return openPayModal();
+    setPayChip(it.key);
+  }, 'right');
 
-  $('ipaychips').addEventListener('click', (e) => {
-    if (e.target.closest('#addPayChip')) {
-      openPayModal();
-      return;
-    }
-    const chip = e.target.closest('.pay-chip');
-    if (!chip || chip.classList.contains('add-chip')) return;
-    setPayChip(chip.dataset.pay);
+  // Split-with dialog: the summary row opens it; type in the search to filter groups/friends.
+  $('splitSum').addEventListener('click', openSplitDialog);
+  window.visualViewport?.addEventListener('resize', fitDlg);
+  window.visualViewport?.addEventListener('scroll', fitDlg);
+  $('splitDlgDone').addEventListener('click', closeSplitDialog);
+  $('splitDlgBack').addEventListener('click', closeSplitDialog);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && dlgOpen()) closeSplitDialog();
   });
-
-  // Split-with search: opens the results panel on focus; type to filter. Blur closes
-  // it (deferred so a result click registers first).
   $('splitSearch').addEventListener('focus', () => {
     state.splitPanelOpen = true;
     renderSplitResults();
   });
-  $('splitSearch').addEventListener('blur', () => {
-    setTimeout(() => {
-      state.splitPanelOpen = false;
-      if (!$('splitSearch').value.trim()) renderSplitResults();
-    }, 150);
-  });
   $('splitSearch').addEventListener('input', renderSplitResults);
+  // Live auto-fill: Tab / → takes the grey completion, Enter picks the best match.
+  $('splitSearch').addEventListener('keydown', (e) => {
+    const el = $('splitSearch');
+    const { m, rest } = currentCompletion();
+    if ((e.key === 'Tab' || e.key === 'ArrowRight') && rest && el.selectionStart === el.value.length) {
+      e.preventDefault();
+      el.value += rest;
+      renderSplitResults();
+    } else if (e.key === 'Enter' && m) {
+      e.preventDefault();
+      if (m.kind === 'group') pickGroup(m.id);
+      else pickFriend(splitPool().friends.find((f) => f.id === m.id) || { id: m.id, name: m.name, avatar: null });
+    }
+  });
   // Tapping a result must NOT blur the search input (which would close the panel via
   // the blur timer). Prevent the default focus-steal so the input keeps focus and the
   // panel stays open — essential for picking multiple friends in a row.
   $('splitResults').addEventListener('mousedown', (e) => {
-    if (e.target.closest('[data-pick-friend], [data-pick-group]')) e.preventDefault();
+    if (e.target.closest('[data-pick-friend], [data-pick-group], [data-groups-toggle], [data-groups-stack]')) e.preventDefault();
   });
   // Pick a group or friend from the results.
   $('splitResults').addEventListener('click', (e) => {
+    const tog = e.target.closest('[data-groups-toggle]');
+    const stack = e.target.closest('[data-groups-stack]');
     const gBtn = e.target.closest('[data-pick-group]');
     const fBtn = e.target.closest('[data-pick-friend]');
-    if (gBtn) {
-      // A group is exclusive: replace any friends and collapse the picker.
-      state.selGroup = gBtn.dataset.pickGroup;
-      state.splitFriends = new Map();
-      state.splitWeights = {};
-      state.splitPanelOpen = false;
-      $('splitSearch').value = '';
-      renderGroupChips();
+    if (stack) {
+      expandGroups();
+    } else if (tog) {
+      if ($('splitGroups').classList.contains('open')) collapseGroups();
+      else expandGroups();
+    } else if (gBtn) {
+      // In the strip it works like a wheel: a chip that isn't in the middle is brought there; the middle one picks.
+      if (gBtn.closest('#splitStrip') && !gBtn.classList.contains('mid')) {
+        const strip = $('splitStrip');
+        strip.scrollTo({ left: gBtn.offsetLeft + gBtn.offsetWidth / 2 - strip.clientWidth / 2, behavior: 'smooth' });
+        return;
+      }
+      pickGroup(gBtn.dataset.pickGroup);
     } else if (fBtn) {
       // Friends are multi-select: add and KEEP the panel open so more can be picked.
-      state.selGroup = null;
       const av = fBtn.dataset.avatar ? decodeURIComponent(fBtn.dataset.avatar) : null;
-      state.splitFriends.set(fBtn.dataset.pickFriend, { id: fBtn.dataset.pickFriend, name: decodeURIComponent(fBtn.dataset.name), avatar: av });
-      state.splitWeights = {};
-      state.splitPanelOpen = true;
-      $('splitSearch').value = '';
-      renderSplitSelected();
-      renderSplitResults(); // refresh so the picked friend drops out of the list
-      renderSplitConfig();
-      $('splitSearch').focus(); // keep focus for the next pick
+      pickFriend({ id: fBtn.dataset.pickFriend, name: decodeURIComponent(fBtn.dataset.name), avatar: av });
     }
   });
   // Remove a selection (clear the group, or remove a friend chip).
@@ -708,22 +1020,24 @@ export function initAddEdit() {
     renderSplitPreview();
   });
 
+  initAmountCalc();
+
   // Keep the split preview in sync as the amount changes.
   $('iamt').addEventListener('input', () => {
     renderSplitPreview();
   });
+  onAmountChange(renderSaveLabel);
 
   $('savebtn').onclick = async function () {
     const btn = $('savebtn');
     if (btn.disabled) return; // guard against double-submit
-    const origLabel = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Saving…';
     try {
       await doSave();
     } finally {
       btn.disabled = false;
-      btn.textContent = origLabel;
+      renderSaveLabel();
     }
   };
 
@@ -742,13 +1056,14 @@ export function initAddEdit() {
       return;
     }
 
-    const amt = parseFloat($('iamt').value);
+    const amt = readAmount();
     if (!amt || amt <= 0) {
       $('iamt').focus();
       return;
     }
     const desc = $('idesc').value.trim();
     const date = $('idate').value || isoDay(new Date());
+    const time = spentTimeToSave();
 
     // Split expense: a chosen group, an in-group locked add, editing an existing group
     // expense, moving a personal expense into a group, OR splitting with loose friends
@@ -816,6 +1131,7 @@ export function initAddEdit() {
             category: state.selCat,
             pay: state.selPay,
             spentOn: date,
+            spentAt: time,
             splitMode: state.selSplitMode,
             shares,
           })
@@ -826,6 +1142,7 @@ export function initAddEdit() {
             category: state.selCat,
             pay: state.selPay,
             spentOn: date,
+            spentAt: time,
             splitMode: state.selSplitMode,
             shares,
           });
@@ -858,12 +1175,12 @@ export function initAddEdit() {
     if (state.editId) {
       const idx = state.recs.findIndex((r) => r.id === state.editId);
       if (idx > -1) {
-        state.recs[idx] = { ...state.recs[idx], amt, cat: state.selCat, pay: state.selPay, desc, date, updated: Date.now() };
+        state.recs[idx] = { ...state.recs[idx], amt, cat: state.selCat, pay: state.selPay, desc, date, time, updated: Date.now() };
         pushRecord(state.recs[idx]);
         savedId = state.recs[idx].id;
       }
     } else {
-      const rec = { id: Date.now(), amt, cat: state.selCat, pay: state.selPay, desc, date, updated: Date.now() };
+      const rec = { id: Date.now(), amt, cat: state.selCat, pay: state.selPay, desc, date, time, updated: Date.now() };
       state.recs.push(rec);
       pushRecord(rec);
       savedId = rec.id;

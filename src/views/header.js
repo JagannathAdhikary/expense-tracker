@@ -33,7 +33,10 @@ export function renderHomeActions() {
   // in (gear otherwise), with a pending-action dot when something needs attention.
   const menuBtn = `<button class="hdr-btn icon-only hdr-menu-btn" id="gearBtn" aria-label="Menu">${menuButtonInner()}</button>`;
 
-  if (cloudEnabled() && state.user) {
+  if (cloudEnabled() && !state.user && state.booting) {
+    // Restoring a saved session: don't flash "Login" — hold the spot with a shimmer.
+    box.innerHTML = `<span class="skel skel-circle hdr-skel" aria-hidden="true"></span>${menuBtn}`;
+  } else if (cloudEnabled() && state.user) {
     box.innerHTML = `<button class="hdr-btn icon-only" id="groupsHdrBtn" aria-label="Groups">${icon.users({ size: 19 })}</button>${menuBtn}`;
     $('groupsHdrBtn').onclick = showGroups;
   } else if (cloudEnabled()) {

@@ -72,6 +72,9 @@ create table if not exists public.group_expenses (
 );
 -- For projects created before payment method was added:
 alter table public.group_expenses add column if not exists pay text;
+-- Time of day the expense happened (HH:MM, local to the spender; no seconds). NULL on older rows —
+-- the app then treats when the row was saved as the spent time. See migration_spent_at.sql.
+alter table public.group_expenses add column if not exists spent_at time;
 
 -- Group chat: one text message per row. Immutable in v1 (no edit/delete policy).
 create table if not exists public.group_messages (
@@ -387,6 +390,7 @@ create table if not exists public.personal_expenses (
   primary key (user_id, id)
 );
 
+alter table public.personal_expenses add column if not exists spent_at time; -- time of day (HH:MM); NULL on older rows
 alter table public.personal_expenses enable row level security;
 
 drop policy if exists personal_all on public.personal_expenses;

@@ -15,7 +15,9 @@ import { navReset } from '../nav.js';
 import { sharedRowsForMonth, expenseHasPayment } from '../cloudrows.js';
 import { deleteGroupExpense, groupDisplayName } from '../features/groups.js';
 import { icon } from '../icons.js';
+import { skelHomeList } from '../skeleton.js';
 import { toastError } from '../toast.js';
+import { spentTs } from '../spenttime.js';
 import { confirmModal } from '../confirm.js';
 
 // Distinct group ids behind the current "pending" count — set each render(), consumed
@@ -28,7 +30,7 @@ export function render() {
   const shared = sharedRowsForMonth(state.cur);
   // Sort by day (newest first), then by actual timestamp within the day so group
   // and personal txns interleave by when they happened — not group-always-on-top.
-  const rowTs = (r) => (r.shared ? r.ts : r.updated || r.id || new Date(r.date).getTime());
+  const rowTs = (r) => (r.shared ? r.ts : spentTs(r.date, r.time, r.updated || r.id));
   const allRows = [...personal, ...shared].sort((a, b) => new Date(b.date) - new Date(a.date) || rowTs(b) - rowTs(a));
   // Apply the active filter (category / group / scope / payment) to what's shown.
   const rows = applyFilter(allRows);
@@ -73,6 +75,13 @@ export function render() {
   $('filterBtn').classList.toggle('has-filter', filterActive());
 
   const tlist = $('tlist');
+  // Booting with a saved session: the list and totals are incomplete until the first cloud
+  // load lands, so show shimmering placeholders (stat values via CSS on #home.booting).
+  $('home').classList.toggle('booting', !!state.booting);
+  if (state.booting) {
+    tlist.innerHTML = skelHomeList();
+    return;
+  }
   if (!rows.length) {
     const q = (state.filter.q || '').trim();
     tlist.innerHTML = q

@@ -15,6 +15,7 @@ import { persist, persistPrefs } from '../storage.js';
 import { $ } from '../dom.js';
 import { toastError } from '../toast.js';
 import { confirmModal } from '../confirm.js';
+import { normalizeTime, isMissingSpentAt, stripSpentAt } from '../spenttime.js';
 
 export const syncOn = () => cloudEnabled() && !!state.user && !!state.PREFS.cloudSync;
 
@@ -54,6 +55,7 @@ const toRow = (r) => ({
   pay: r.pay || null,
   descr: r.desc || null,
   spent_on: r.date,
+  spent_at: normalizeTime(r.time), // HH:MM; null for older entries
   deleted: !!r.deleted,
   updated_at: r.updated || Date.now(),
 });
@@ -66,15 +68,25 @@ const toRec = (row) => ({
   pay: row.pay || undefined,
   desc: row.descr || '',
   date: row.spent_on,
+  time: normalizeTime(row.spent_at) || undefined, // Postgres `time` → "HH:MM"
   updated: Number(row.updated_at),
   deleted: row.deleted || undefined,
 });
+
+// Upsert into personal_expenses. If the database hasn't had migration_spent_at.sql run yet it rejects the
+// spent_at column — retry without it so syncing keeps working (just without times).
+async function upsertRows(rows) {
+  const opts = { onConflict: 'user_id,id' };
+  const res = await supabase.from('personal_expenses').upsert(rows, opts);
+  if (isMissingSpentAt(res.error)) return supabase.from('personal_expenses').upsert(stripSpentAt(rows), opts);
+  return res;
+}
 
 // Push a single record (upsert) when sync is on. Fire-and-forget; failures are
 // non-fatal (local remains the source of truth).
 export async function pushRecord(rec) {
   if (!syncOn()) return;
-  const { error } = await supabase.from('personal_expenses').upsert(toRow(rec), { onConflict: 'user_id,id' });
+  const { error } = await upsertRows(toRow(rec));
   if (error) console.error('sync push failed', error);
 }
 
@@ -83,7 +95,7 @@ export async function uploadAll() {
   if (!cloudEnabled() || !state.user) return false;
   const rows = state.recs.map(toRow);
   if (!rows.length) return true;
-  const { error } = await supabase.from('personal_expenses').upsert(rows, { onConflict: 'user_id,id' });
+  const { error } = await upsertRows(rows);
   if (error) {
     console.error('sync upload failed', error);
     // The personal_expenses table missing means the latest schema.sql hasn't been run.
@@ -137,7 +149,7 @@ export async function pullAndMerge() {
   persist();
 
   if (toPushBack.length) {
-    const { error: upErr } = await supabase.from('personal_expenses').upsert(toPushBack.map(toRow), { onConflict: 'user_id,id' });
+    const { error: upErr } = await upsertRows(toPushBack.map(toRow));
     if (upErr) console.error('sync push-back failed', upErr);
   }
 }
