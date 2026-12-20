@@ -37,15 +37,15 @@
     </div>
     <div class="header-actions" id="homeActions"></div>
   </header>
-  <div class="summary">
-    <button class="card card-link" id="analyticsCard" aria-label="View analytics">
+  <div class="summary home-sum">
+    <button class="card card-link tile-total" id="analyticsCard" aria-label="View analytics">
       <span class="card-chart-ico" id="analyticsIco"></span>
       <div class="lbl">Total spent</div>
       <div class="val" id="tot">₹0</div>
     </button>
-    <div class="card" id="txnCard">
+    <div class="card tile-count" id="txnCard">
       <div class="lbl">Transactions</div>
-      <div class="val" id="cnt">0</div>
+      <div class="val" id="cntWrap"><span id="cnt">0</span></div>
       <div class="split-counts" id="splitCounts" style="display:none">
         <div class="sc sc-settled"><span class="sc-num" id="scSettled">0</span><span class="sc-lbl">settled</span></div>
         <button type="button" class="sc sc-pending" id="pendingStat" aria-label="View pending groups"><span class="sc-num" id="scPending">0</span><span class="sc-lbl">pending</span></button>

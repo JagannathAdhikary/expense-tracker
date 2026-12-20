@@ -38,8 +38,13 @@ export function render() {
   // Spent total + transaction counts, computed from the FILTERED rows so they match
   // what's on screen. Pending "you owe" rows (negative) are excluded from the total.
   const total = rows.filter((r) => !r.pending).reduce((s, r) => s + r.amt, 0);
-  $('tot').textContent = fmt(total);
-
+  // Currency + paise shown smaller/softer than the rupees: <cur>₹</cur>1,719<dec>.00</dec>. The size
+  // steps down with the length so big totals still fit the tile.
+  const [whole, paise] = fmt(total).split('.');
+  const cur = (whole.match(/^\D*/) || [''])[0];
+  const body = whole.slice(cur.length);
+  $('tot').dataset.len = whole.length <= 6 ? '1' : whole.length <= 7 ? '2' : whole.length <= 9 ? '3' : '4';
+  $('tot').innerHTML = `<span class="cur">${cur}</span>${body}${paise != null ? `<span class="dec">.${paise}</span>` : ''}`;
   // Transactions box: when group rows are in view, show Settled | Pending instead
   // of a plain count. Unsettled = a share you owe, or one you paid others haven't.
   const sharedShown = rows.filter((r) => r.shared);
@@ -51,15 +56,12 @@ export function render() {
       .map((r) => r.groupId)
       .filter(Boolean),
   )];
+  $('cnt').textContent = rows.length;
+  $('cntWrap').style.display = sharedShown.length ? 'none' : '';
+  $('splitCounts').style.display = sharedShown.length ? 'flex' : 'none';
   if (sharedShown.length) {
-    $('cnt').style.display = 'none';
-    $('splitCounts').style.display = 'flex';
     $('scSettled').textContent = rows.length - unsettled;
     $('scPending').textContent = unsettled;
-  } else {
-    $('cnt').style.display = '';
-    $('cnt').textContent = rows.length;
-    $('splitCounts').style.display = 'none';
   }
 
   // Filter bar: shown only when a filter is active, with a summary + clear button.
@@ -218,6 +220,11 @@ function initMonthSwipe() {
   let startX = null;
   let startY = null;
   home.addEventListener('touchstart', (e) => {
+    // A swipe that starts on an expense card reveals its Edit / Delete (views/swipe.js) instead.
+    if (e.target.closest?.('.swipeable, .swipe-row')) {
+      startX = startY = null;
+      return;
+    }
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
   }, { passive: true });
@@ -291,6 +298,14 @@ function initBackToTop() {
     const show = $('home').classList.contains('active') && window.scrollY > 600;
     btn.classList.toggle('show', show);
   };
+  // The "Add expense" pill collapses to a round + while scrolling down, expands on scroll up.
+  let lastY = window.scrollY;
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY;
+    if (y > lastY + 6 && y > 80) document.querySelectorAll('.fab').forEach((f) => f.classList.add('min'));
+    else if (y < lastY - 6 || y <= 80) document.querySelectorAll('.fab').forEach((f) => f.classList.remove('min'));
+    if (Math.abs(y - lastY) > 6) lastY = y;
+  }, { passive: true });
   window.addEventListener('scroll', () => {
     if (ticking) return;
     ticking = true;

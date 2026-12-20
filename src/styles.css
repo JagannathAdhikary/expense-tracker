@@ -459,13 +459,23 @@ mark{background:rgba(31,138,76,.16);color:inherit;border-radius:4px;padding:0 1p
 .empty{text-align:center;padding:3rem 0;color:var(--ink-mute);font-size:15px}
 .empty span{font-size:44px;display:block;margin-bottom:.6rem}
 .fab{position:fixed;bottom:1.6rem;right:1.6rem;z-index:10}
-.fab button{width:60px;height:60px;border-radius:20px;background:var(--grad-accent);color:#fff;border:none;cursor:pointer;box-shadow:var(--sh-accent);display:flex;align-items:center;justify-content:center;transition:transform .12s,box-shadow .15s}
-.fab button:hover{box-shadow:0 12px 28px rgba(30,58,95,.42)}
-.fab button svg{display:block}
-.fab button:active{transform:scale(.92)}
+.fab button{position:relative;display:flex;align-items:center;justify-content:center;width:58px;height:58px;padding:0;border-radius:50%;background:var(--accent);color:#fff;border:0;cursor:pointer;box-shadow:0 8px 20px rgba(30,58,95,.32);transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .2s;animation:fab-pop .55s cubic-bezier(.34,1.56,.64,1) both}
+/* A soft ring that breathes out from the button every few seconds (a quiet "tap me"). */
+.fab button::before{content:"";position:absolute;inset:-1px;border-radius:50%;border:2px solid rgba(46,90,143,.55);opacity:0;pointer-events:none;animation:fab-ring 3.6s ease-out 1.2s infinite}
+.fab button svg{display:block;width:26px;height:26px;transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.fab button:hover{box-shadow:0 10px 24px rgba(30,58,95,.4)}
+.fab button:hover svg{transform:rotate(90deg)}
+.fab button:active{transform:scale(.9)}
+.fab button:active svg{transform:rotate(180deg) scale(.92)}
+/* Tucks away while scrolling down; slides back on scroll up / at the top. */
+.fab{transition:transform .3s cubic-bezier(.4,0,.2,1),opacity .25s}
+.fab.min{transform:translateY(96px) scale(.8);opacity:0;pointer-events:none}
+@keyframes fab-pop{from{transform:scale(.3) rotate(-120deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes fab-ring{0%{transform:scale(1);opacity:.55}70%,100%{transform:scale(1.55);opacity:0}}
+@media (prefers-reduced-motion:reduce){.fab button,.fab button::before{animation:none}.fab button svg,.fab{transition:none}}
 /* Back-to-top: a smaller neutral button that sits just above the accent FAB (60px
    tall) and appears once the list is scrolled down. Fades in via .show. */
-.to-top{position:fixed;right:1.6rem;bottom:calc(1.6rem + 60px + 12px);z-index:10;width:44px;height:44px;border-radius:14px;background:var(--surface);color:var(--ink-soft);border:1px solid var(--line);cursor:pointer;box-shadow:var(--sh-md);display:flex;align-items:center;justify-content:center;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .18s,transform .18s}
+.to-top{position:fixed;right:1.6rem;bottom:calc(1.6rem + 58px + 14px);z-index:10;width:44px;height:44px;border-radius:14px;background:var(--surface);color:var(--ink-soft);border:1px solid var(--line);cursor:pointer;box-shadow:var(--sh-md);display:flex;align-items:center;justify-content:center;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .18s,transform .18s}
 .to-top[hidden]{display:none}
 .to-top.show{opacity:1;transform:translateY(0);pointer-events:auto}
 .to-top:active{transform:scale(.92)}
@@ -791,9 +801,6 @@ mark{background:rgba(31,138,76,.16);color:inherit;border-radius:4px;padding:0 1p
 #home.booting #tot,#home.booting #cnt{position:relative;display:inline-block!important;overflow:hidden;color:transparent!important;
   background:color-mix(in srgb,var(--ink) 8%,var(--surface));border-radius:9px;min-width:104px;min-height:1.15em;vertical-align:middle;user-select:none}
 #home.booting #cnt{min-width:56px}
-/* "Total spent" sits on the dark accent card: use the on-dark skeleton tones there. */
-#home.booting #tot{background:rgba(255,255,255,.2)}
-#home.booting #tot::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent)}
 #home.booting #tot::after,#home.booting #cnt::after{content:"";position:absolute;inset:0;transform:translateX(-100%);animation:skel-sweep 1.5s ease-in-out infinite;
   background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent)}
 #home.booting #splitCounts{display:none!important}
@@ -1322,3 +1329,95 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .chat-compose.is-readonly .chat-send:active{transform:none}
 
 .sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ===== Home summary (trial): a tall navy total tile + two small tinted tiles (count, average / split).
+   Remove this block and the .home-sum markup in index.html to go back. ===== */
+.home-sum{grid-template-columns:1.62fr 1fr;gap:10px;margin:.3rem 0 1.3rem}
+.home-sum .card{position:relative;display:flex;flex-direction:column;justify-content:space-between;border-radius:18px;padding:1rem 1rem}
+.home-sum .lbl{position:relative;font-size:10px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;margin:0}
+.home-sum .val{position:relative;line-height:1.05}
+.home-sum .tile-total{min-height:108px;padding:1rem 1.05rem;overflow:hidden;background:var(--accent);box-shadow:0 6px 16px rgba(30,58,95,.2)}
+.home-sum .tile-total .lbl{color:rgba(255,255,255,.65)}
+.home-sum #tot{color:#fff;font-weight:800;letter-spacing:-1.4px;white-space:nowrap;font-size:34px}
+.home-sum #tot[data-len="2"]{font-size:29px}
+.home-sum #tot[data-len="3"]{font-size:24px}
+.home-sum #tot[data-len="4"]{font-size:20px}
+.home-sum #tot .cur{font-size:.6em;font-weight:700;letter-spacing:0;color:rgba(255,255,255,.62);margin-right:2px;vertical-align:.12em}
+.home-sum #tot .dec{font-size:.46em;font-weight:700;letter-spacing:0;color:rgba(255,255,255,.62);margin-left:1px}
+.home-sum .card-chart-ico{top:8px;right:8px;width:26px;height:26px;background:rgba(255,255,255,.16);color:#fff}
+.home-sum .tile-count{min-height:108px;padding:1rem .9rem;box-shadow:var(--sh-sm)}
+.home-sum .tile-count{background:var(--surface);border:1px solid var(--line)}
+.home-sum .tile-count .lbl{color:var(--ink-mute)}
+.home-sum #cntWrap{font-size:30px;font-weight:800;letter-spacing:-1px;color:var(--accent)}
+.home-sum .split-counts{position:relative;flex:1;margin:0;gap:10px;align-items:flex-end}
+.home-sum .split-counts .sc{flex:none}
+.home-sum .split-counts .sc-num{font-size:20px;font-weight:800;letter-spacing:-.5px}
+.home-sum .split-counts .sc-lbl{font-size:8.5px;margin-top:1px;text-transform:uppercase;letter-spacing:.3px}
+.home-sum .split-counts .sc-settled .sc-num,.home-sum .split-counts .sc-settled .sc-lbl{color:#14804a}
+.home-sum .split-counts .sc-pending .sc-num,.home-sum .split-counts .sc-pending .sc-lbl{color:#c26a00}
+#home.booting #tot{background:rgba(255,255,255,.2)}
+#home.booting #tot::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent)}
+#home .list-head{gap:10px;margin-bottom:.9rem}
+#home .txn-search{padding:11px 18px;border:0;border-radius:var(--radius-pill);box-shadow:var(--sh-sm)}
+#home .txn-search:focus{box-shadow:0 0 0 2px var(--accent),var(--sh-sm)}
+#home .list-head .hdr-btn{height:42px;width:42px;border:0}
+#home .date-header,#groupExpenseList .date-header{background:transparent;box-shadow:none;padding:8px 4px}
+#home .date-label,#groupExpenseList .date-label{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink-soft)}
+#tlist .empty span{display:flex;align-items:center;justify-content:center;width:84px;height:84px;margin:0 auto 1rem;border-radius:50%;background:var(--surface);box-shadow:var(--sh-md);font-size:38px}
+
+/* ===== Expense cards (trial): calmer rows — round category icon, one muted meta line, amount on the
+   right with quiet ghost actions under it. Used by home, category view and the group list. ===== */
+.txn{border-radius:18px;box-shadow:0 1px 2px rgba(23,26,43,.05),0 2px 8px rgba(23,26,43,.04);border:1px solid rgba(230,233,241,.7)}
+.txn:hover{box-shadow:0 1px 2px rgba(23,26,43,.06),0 4px 14px rgba(23,26,43,.07)}
+.txn:not(.ge-row){display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"ico info amt" "ico info act";column-gap:12px;row-gap:0;align-items:center;padding:.8rem .95rem}
+.txn:not(.ge-row) > .txn-ico{grid-area:ico;width:44px;height:44px;border-radius:50%;font-size:21px}
+.txn:not(.ge-row) > .txn-info{grid-area:info}
+.txn:not(.ge-row) > .txn-amt,.txn:not(.ge-row) > .txn-right{grid-area:amt;justify-self:end;align-self:end}
+.txn:not(.ge-row) > .txn-actions{grid-area:act;justify-self:end;align-self:start;flex-direction:row;gap:0;margin-right:-6px}
+.txn-desc{font-size:15px;font-weight:650}
+.txn-amt{font-size:16px;font-weight:700;color:var(--ink);letter-spacing:-.3px}
+.txn-meta{color:var(--ink-mute);font-size:12px;margin-top:3px}
+.txn-meta .pay-badge{background:none;padding:0;margin:0 0 0 5px;font-size:inherit;font-weight:600;color:var(--ink-soft);vertical-align:baseline}
+.txn-meta .pay-badge::before{content:"·";margin-right:5px;font-weight:400;color:var(--ink-mute)}
+/* Quiet actions: ghost icons that only pick up a colour when you press them. */
+.txn .row-btns .icon-btn,.ge-btns .icon-btn{width:30px;height:30px;border-radius:50%;background:transparent;color:var(--ink-mute)}
+.txn .row-btns .edit:hover,.txn .row-btns .gedit:hover,.txn .row-btns .myedit:hover,.ge-btns .gedit:hover,.txn .row-btns .edit:active,.txn .row-btns .gedit:active,.txn .row-btns .myedit:active,.ge-btns .gedit:active{background:#eaf0f8;color:var(--accent)}
+.txn .row-btns .del:hover,.txn .row-btns .gdel:hover,.ge-btns .gdel:hover,.txn .row-btns .del:active,.txn .row-btns .gdel:active,.ge-btns .gdel:active{background:#fdeeeb;color:var(--neg)}
+.txn .row-btns .settle{width:30px;height:30px;border-radius:50%}
+/* Group tiles: same language — avatar, name, "X paid", amount right with status + actions below. */
+.ge-paid,.ge-owe{background:var(--surface);border-left:1px solid rgba(230,233,241,.7)}
+.ge-row .ge-main{align-items:center}
+.ge-row .txn-desc{font-size:15px;font-weight:650}
+.ge-payer{font-weight:500;color:var(--ink-soft);margin-top:3px}
+.ge-when{margin-top:1px}
+.ge-actions{align-items:flex-end;gap:3px}
+.ge-amt{font-size:16px;font-weight:700;color:var(--ink);letter-spacing:-.3px;white-space:nowrap}
+.ge-sub{display:flex;align-items:center;gap:2px;margin-right:-6px}
+.ge-sub .pay-badge{margin:0 6px 0 0}
+.ge-owe .ge-amt{color:var(--warn)}
+.ge-btns .icon-btn{width:28px;height:28px}
+.ge-sub .pay-badge{font-size:9.5px;padding:2px 7px}
+
+/* ===== Swipe-to-reveal actions (views/swipe.js) ===== */
+.swipe-row{position:relative;overflow:hidden;padding:3px 3px 9px;margin:-3px -3px -9px;border-radius:21px}
+.swipe-tray{position:absolute;top:3px;bottom:9px;right:3px;display:flex;align-items:stretch;gap:8px;visibility:hidden}
+.swipe-row[data-dir="1"] .swipe-tray{right:auto;left:3px}
+.swipe-row.reveal .swipe-tray{visibility:visible}
+.swipe-row .swipeable{position:relative;z-index:1;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.txn .row-btns .swipe-act,.swipe-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:66px;height:auto;border:0;border-radius:16px;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.swipe-act svg{display:block;width:20px;height:20px}
+.swipe-act.edit,.swipe-act.gedit,.swipe-act.myedit{background:#e3ecf8;color:var(--accent)}
+.swipe-act.del,.swipe-act.gdel{background:#fde3df;color:var(--neg)}
+.swipe-act:active{filter:brightness(.95)}
+/* actions live behind the card now: centre the amount in the row */
+.txn:not(.ge-row) > .txn-amt,.txn:not(.ge-row) > .txn-right{align-self:center}
+
+/* Swipe tray: two icon-only buttons stacked (Edit over Delete). */
+.swipe-tray{flex-direction:column;gap:6px}
+.txn .row-btns .swipe-act,.swipe-act{width:52px;flex:1 1 0;min-height:0;border-radius:15px}
+.swipe-act svg{width:21px;height:21px}
+/* Time: bottom-right of the card, under the amount. */
+.txn-right{align-items:flex-end}
+.txn-tm{font-size:11px;font-weight:500;color:var(--ink-mute);white-space:nowrap;line-height:1.2}
+.ge-status{margin-top:5px}
+.ge-actions{justify-content:center}
