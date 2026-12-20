@@ -18,6 +18,7 @@ import { confirmModal, pickSettlePayment } from '../confirm.js';
 import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
 import { skelExpenseList, skelGroupTiles, skelChat } from '../skeleton.js';
 import { resist, unresist, springStep, settled } from '../rubberband.js';
+import { enhanceSwipe } from './swipe.js';
 import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
@@ -459,7 +460,8 @@ function renderExpenseTile(e, g) {
   const delBtn = !readOnly && iPaid && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
   // Line 1: note/title. Line 2: "<Person> paid <amount>". Line 3: date · time.
   const who = iPaid ? 'You' : memberName(g, e.payer_id);
-  const when = dateTimeLabel(e.spent_on, e.created_at, e.spent_at);
+  const ems = e.created_at ? new Date(e.created_at).getTime() : null;
+  const when = format12(effectiveTime(e.spent_at, Number.isNaN(ems) ? null : ems)); // time only — the day header has the date
   // Payment method: payer sees how they paid (e.pay); a debtor sees only
   // their own settlement method (mine.pay), never the payer's.
   const payMethod = iPaid ? e.pay : mine && mine.pay;
@@ -470,10 +472,10 @@ function renderExpenseTile(e, g) {
       ${memberAvatar(g, e.payer_id, 'ge-avatar')}
       <div class="txn-info">
         <div class="txn-desc">${e.description || 'Expense'}</div>
-        <div class="txn-meta ge-payer">${who} paid ${fmt(e.amount)}${payBadge(payMethod)}</div>
-        <div class="txn-meta ge-when">${when}</div>
+        <div class="txn-meta ge-payer">${who} paid${payBadge(payMethod)}</div>
+        ${status ? `<div class="ge-status">${status}</div>` : ''}
       </div>
-      <div class="ge-actions">${status}<div class="ge-btns">${editBtn}${delBtn}</div></div>
+      <div class="ge-actions"><div class="ge-amt">${fmt(e.amount)}</div>${when ? `<div class="txn-tm">${when}</div>` : ''}<div class="ge-btns">${editBtn}${delBtn}</div></div>
     </div>
     ${footer}
   </div>`;
@@ -662,6 +664,7 @@ function renderGroupDetail() {
         </div>`;
       })
       .join('');
+    enhanceSwipe($('groupExpenseList'));
   }
 
   // If we arrived here focused on a specific expense (tapped from the main list),

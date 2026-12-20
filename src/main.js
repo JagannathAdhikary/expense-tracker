@@ -15,6 +15,7 @@ import { initAddEdit, renderGroupChips } from './views/addEdit.js';
 import { initHeader, renderHomeActions } from './views/header.js';
 import { initScreenRubberBand } from './views/rubber.js';
 import { initBackNav } from './backnav.js';
+import { initSwipe } from './views/swipe.js';
 import { initCategories } from './features/categories.js';
 import { initPayments } from './features/payments.js';
 import { initPreferences } from './features/preferences.js';
@@ -133,6 +134,7 @@ initNewGroup();
 initScreenRubberBand();
 initWhatsNew();
 initBackNav();
+initSwipe();
 
 // Skeleton boot phase. With a saved session the app has real waiting to do (restore the
 // token, then load groups + shared expenses), and until then the home totals/list are
