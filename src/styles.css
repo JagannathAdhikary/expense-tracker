@@ -893,6 +893,29 @@ html{overscroll-behavior-y:none}
 .hero-av{width:26px;height:26px;font-size:10px;border:2px solid rgba(255,255,255,.85);margin-left:-8px}
 .hero-av:first-child{margin-left:0}
 .hero-av-more{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-weight:700;font-size:10px}
+.group-hero-avatars{cursor:pointer;padding:5px 7px;margin:-5px -7px;border-radius:999px;transition:background .15s,transform .15s}
+.group-hero-avatars:hover{background:rgba(255,255,255,.14)}
+.group-hero-avatars:active{transform:scale(.94)}
+.group-hero-avatars:focus-visible{outline:2px solid #fff;outline-offset:1px}
+/* All members: a frosted panel that grows out of the avatar stack (views/heroCrew.js). */
+.hero-crew{position:absolute;inset:0;z-index:4;display:flex;visibility:hidden;pointer-events:none;flex-direction:column;
+  padding:calc(env(safe-area-inset-top,0px) + 52px) 12px 10px;color:#fff;
+  background:rgba(8,16,32,.84);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.hero-crew.open,.hero-crew.closing{visibility:visible;pointer-events:auto}
+.hero-crew.closing{pointer-events:none}
+.hero-crew-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;opacity:0;transform:translateY(-6px);transition:opacity .2s,transform .3s cubic-bezier(.2,.8,.2,1)}
+.hero-crew.open .hero-crew-head{opacity:1;transform:none;transition-delay:.12s}
+.hero-crew-title{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.8)}
+.hero-crew .hero-crew-x{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:20px;line-height:1}
+.hero-crew .hero-crew-x:hover{background:rgba(255,255,255,.28)}
+.hero-crew-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 2px;align-content:start;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:none;padding:2px 0 6px;-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 14px),transparent)}
+.hero-crew-grid::-webkit-scrollbar{display:none}
+.crew-m{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;opacity:0;transform:translateY(16px) scale(.55);transition:opacity .15s,transform .15s}
+.hero-crew.open .crew-m{opacity:1;transform:none;transition:opacity .25s ease calc(var(--i) * 38ms + 90ms),transform .5s cubic-bezier(.34,1.56,.64,1) calc(var(--i) * 38ms + 90ms)}
+.crew-av{width:40px;height:40px;font-size:16px;border:2px solid rgba(255,255,255,.85);box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.crew-n{max-width:100%;font-size:11px;font-weight:600;color:rgba(255,255,255,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (prefers-reduced-motion:reduce){.crew-m,.hero-crew-head{transition:none!important}}
 
 /* ===== Full-screen group settings ===== */
 .gs-section{background:var(--surface);border-radius:var(--radius);box-shadow:var(--sh-sm);overflow:hidden;margin-bottom:18px}
@@ -1275,57 +1298,71 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .chat-unread-div{align-self:stretch;display:flex;align-items:center;gap:10px;margin:14px 2px 8px;
   font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
 .chat-unread-div::before,.chat-unread-div::after{content:"";flex:1;height:1px;background:var(--line)}
-.chat-row{display:flex;align-items:flex-end;gap:8px;max-width:82%}
-.chat-row.theirs{align-self:flex-start}
-/* First bubble of a run (beside the avatar): top-align the avatar with the bubble's
-   top edge and close the row gap so the corner tail meets the avatar. The sender
-   name sits above in the column, so nudge the avatar down past it to the bubble top. */
-.chat-row.theirs.with-meta{gap:6px;align-items:flex-start}
-.chat-row.theirs.with-meta .chat-av{margin-top:19px}
-/* Consecutive messages from the same sender omit the avatar. Reserve the avatar
-   gutter (26px avatar + 8px gap) so those bubbles line up under the first one
-   instead of sliding left into the empty gutter. */
-.chat-row.theirs:not(.with-meta){padding-left:34px}
-.chat-row.mine{align-self:flex-end;flex-direction:row-reverse}
-.chat-row.with-meta{margin-top:9px}
-/* New live messages animate in (subtle rise + fade). */
-.chat-row.chat-enter{opacity:0;transform:translateY(6px)}
-.chat-row{transition:opacity .18s ease,transform .18s ease}
-.chat-av.member-avatar{width:26px;height:26px;font-size:11px;flex:0 0 auto}
-.chat-col{display:flex;flex-direction:column;gap:2px;min-width:0}
-.chat-sender{font-size:11.5px;font-weight:600;color:var(--ink-soft);margin-left:12px}
-/* Bubble: text + a small trailing time on one flow. flex-wrap lets the time tuck
-   into the bottom-right of the last line, or drop below on a long final word. */
-.chat-bubble{position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:2px 8px;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:7px 12px;
-  font-size:14.5px;line-height:1.35;word-break:break-word;box-shadow:var(--sh-sm)}
+/* ---- Messages ---- */
+.chat-scroll{gap:0;padding:10px 12px 14px}
+/* Day chip between days. */
+.chat-day{align-self:center;margin:16px 0 8px}
+.chat-day:first-child{margin-top:4px}
+.chat-day span{display:inline-block;padding:4px 12px;border-radius:var(--radius-pill);background:rgba(23,26,43,.06);color:var(--ink-soft);font-size:11px;font-weight:600;letter-spacing:.2px}
+.chat-row{display:flex;align-items:flex-end;gap:6px;max-width:82%;margin-top:2px;transition:opacity .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
+.chat-row.grp-start{margin-top:10px}
+.chat-row.theirs{align-self:flex-start;transform-origin:0 100%}
+.chat-row.mine{align-self:flex-end;flex-direction:row-reverse;transform-origin:100% 100%}
+/* Avatar sits on the last bubble of a run; the other bubbles keep its gutter so the stack lines up. */
+.chat-row.theirs:not(.has-av){padding-left:34px}
+.chat-av.member-avatar{width:28px;height:28px;font-size:11px;flex:0 0 auto}
+/* New messages rise in; our own appear instantly-ish (no fade-in delay). */
+.chat-row.chat-enter{opacity:0;transform:translateY(8px) scale(.97)}
+.chat-col{display:flex;flex-direction:column;min-width:0}
+.chat-row.mine .chat-col{align-items:flex-end}
+.chat-sender{font-size:11.5px;font-weight:700;margin:0 0 3px 12px}
+/* Bubble: text with a small time (+ delivery tick) tucked into the bottom-right corner. */
+.chat-bubble{position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:0 10px;
+  background:var(--surface);color:var(--ink);border-radius:20px;padding:8px 13px 7px;
+  font-size:15px;line-height:1.38;word-break:break-word;box-shadow:0 1px 2px rgba(23,26,43,.07)}
 .chat-text{white-space:pre-wrap;flex:1 1 auto;min-width:0}
-.chat-row.mine .chat-bubble{background:var(--grad-accent);color:#fff;border:none;box-shadow:var(--sh-accent)}
-/* Speech-bubble tail on the FIRST bubble of a run (the one beside the avatar):
-   square the avatar-facing TOP corner and fill it with a small triangle so the
-   corner comes to a point aimed at the avatar (Telegram/WhatsApp style). The other
-   three corners stay rounded; consecutive bubbles have no tail. */
-.chat-row.theirs.with-meta .chat-bubble{border-top-left-radius:0}
-.chat-row.mine.with-meta .chat-bubble{border-top-right-radius:0}
-.chat-row.with-meta .chat-bubble::before{content:"";position:absolute;top:0;
-  width:0;height:0;border-style:solid}
-.chat-row.theirs.with-meta .chat-bubble::before{left:-7px;
-  border-width:0 8px 10px 0;border-color:transparent var(--surface) transparent transparent}
-.chat-row.mine.with-meta .chat-bubble::before{right:-7px;
-  border-width:0 0 10px 8px;border-color:transparent transparent transparent #264a76}
-.chat-time{flex:0 0 auto;font-size:10px;opacity:.55;line-height:1;padding-bottom:1px;white-space:nowrap}
-.chat-row.mine .chat-time{color:#fff;opacity:.75}
-.chat-compose{flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:10px 0 calc(env(safe-area-inset-bottom,0px) + 10px);background:linear-gradient(to top,var(--bg) 72%,transparent)}
-.chat-compose input{flex:1;min-width:0;padding:11px 16px;font-size:15px;border:1.5px solid var(--line);border-radius:var(--radius-pill);background:var(--surface);color:var(--ink);transition:border-color .15s,box-shadow .15s}
-.chat-compose input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(30,58,95,.12)}
-.chat-send{flex:0 0 auto;width:42px;height:42px;border:none;background:var(--grad-accent);color:#fff;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;box-shadow:var(--sh-accent);transition:transform .1s,opacity .15s}
+.chat-row.mine .chat-bubble{background:var(--accent);color:#fff;box-shadow:0 2px 6px rgba(30,58,95,.22)}
+/* A run reads as one stack: only the outer corners stay fully round. */
+.chat-row.theirs:not(.grp-start) .chat-bubble{border-top-left-radius:6px}
+.chat-row.theirs:not(.grp-end) .chat-bubble{border-bottom-left-radius:6px}
+.chat-row.mine:not(.grp-start) .chat-bubble{border-top-right-radius:6px}
+.chat-row.mine:not(.grp-end) .chat-bubble{border-bottom-right-radius:6px}
+.chat-meta{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;margin-top:2px;line-height:1;white-space:nowrap}
+.chat-time{font-size:10.5px;opacity:.5}
+.chat-row.mine .chat-time{color:#fff;opacity:.7}
+/* Delivery marker: ring while sending, tick once the server has it, ! if it didn't go. */
+.chat-st{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;color:rgba(255,255,255,.9)}
+.chat-st svg{display:block;width:12px;height:12px;stroke-width:3}
+.chat-st.sending{box-sizing:border-box;border:1.5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:chat-spin .8s linear infinite}
+.chat-st.failed{border-radius:50%;background:#ff7a70;color:#fff;font-size:9px;font-weight:800}
+.chat-row.st-sending .chat-bubble{opacity:.88}
+.chat-row.st-failed .chat-bubble{box-shadow:0 0 0 2px rgba(224,86,73,.6)}
+.chat-fail{margin-top:4px;font-size:11.5px;color:var(--neg);display:flex;gap:6px;align-items:center}
+.chat-fail button{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+@keyframes chat-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.chat-st.sending{animation:none}.chat-row{transition:none}}
+/* ---- Compose: a floating pill + a send button that wakes up once there's text ---- */
+#gdPaneChat{position:relative}
+.chat-compose{flex:0 0 auto;display:flex;gap:8px;align-items:flex-end;padding:8px 0 calc(env(safe-area-inset-bottom,0px) + 10px);background:linear-gradient(to top,var(--bg) 70%,transparent)}
+.chat-field{flex:1;min-width:0;display:flex;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:0 16px;box-shadow:0 2px 8px rgba(23,26,43,.06);transition:border-color .15s,box-shadow .15s}
+.chat-field:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(30,58,95,.1),0 2px 8px rgba(23,26,43,.06)}
+.chat-field textarea{display:block;width:100%;max-height:120px;padding:11px 0;border:0;outline:none;background:transparent;resize:none;font:inherit;font-size:16px;line-height:1.35;color:var(--ink);overflow-y:auto}
+.chat-field textarea::placeholder{color:var(--ink-mute)}
+.chat-send{flex:0 0 auto;width:46px;height:46px;border:none;background:var(--line);color:var(--ink-mute);border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;box-shadow:none;transform:scale(.9);transition:transform .22s cubic-bezier(.34,1.56,.64,1),background .18s,color .18s,box-shadow .18s}
 .chat-send svg{margin-left:-2px}
-.chat-send:active{transform:scale(.94);opacity:.9}
+.chat-compose.has-text .chat-send{background:var(--accent);color:#fff;transform:none;box-shadow:0 4px 12px rgba(30,58,95,.32)}
+.chat-compose.has-text .chat-send:active{transform:scale(.9)}
+/* "Jump to latest" — appears once you've scrolled up; the badge counts what came in meanwhile. */
+.chat-down{position:absolute;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);z-index:3;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--accent);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(23,26,43,.16);animation:fab-pop .25s cubic-bezier(.34,1.56,.64,1)}
+.chat-down[hidden]{display:none}
+.chat-down svg{display:block}
+.chat-down-n{position:absolute;top:-7px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.chat-down-n:empty{display:none}
 /* Retired group: compose bar is read-only. Dim it and neutralize the send button. */
 .chat-compose.is-readonly{opacity:.85}
-.chat-compose.is-readonly input{background:var(--bg-2);color:var(--ink-mute);cursor:not-allowed}
-.chat-compose.is-readonly input::placeholder{color:var(--ink-mute)}
-.chat-compose.is-readonly .chat-send{background:var(--line);color:var(--ink-mute);box-shadow:none;cursor:not-allowed}
+.chat-compose.is-readonly .chat-field{background:var(--bg-2)}
+.chat-compose.is-readonly textarea{color:var(--ink-mute);cursor:not-allowed}
+.chat-compose.is-readonly .chat-send{background:var(--line);color:var(--ink-mute);box-shadow:none;cursor:not-allowed;transform:scale(.9)}
 .chat-compose.is-readonly .chat-send:active{transform:none}
 
 .sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -1408,6 +1445,7 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .swipe-act svg{display:block;width:20px;height:20px}
 .swipe-act.edit,.swipe-act.gedit,.swipe-act.myedit{background:#e3ecf8;color:var(--accent)}
 .swipe-act.del,.swipe-act.gdel{background:#fde3df;color:var(--neg)}
+.swipe-act.settle{background:#dcf2e4;color:var(--pos)}
 .swipe-act:active{filter:brightness(.95)}
 /* actions live behind the card now: centre the amount in the row */
 .txn:not(.ge-row) > .txn-amt,.txn:not(.ge-row) > .txn-right{align-self:center}
@@ -1416,6 +1454,9 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .swipe-tray{flex-direction:column;gap:6px}
 .txn .row-btns .swipe-act,.swipe-act{width:52px;flex:1 1 0;min-height:0;border-radius:15px}
 .swipe-act svg{width:21px;height:21px}
+/* Three actions (settle + edit + delete) sit side by side instead of stacking. */
+.swipe-tray[data-n="3"]{flex-direction:row}
+.swipe-tray[data-n="3"] .swipe-act{flex:0 0 52px}
 /* Time: bottom-right of the card, under the amount. */
 .txn-right{align-items:flex-end}
 .txn-tm{font-size:11px;font-weight:500;color:var(--ink-mute);white-space:nowrap;line-height:1.2}

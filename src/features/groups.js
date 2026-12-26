@@ -147,6 +147,10 @@ export async function loadCloudData() {
 // uses this to append a bubble / bump the unread badge.
 const messageListeners = [];
 export const onMessage = (fn) => messageListeners.push(fn);
+// Fired when one of OUR messages changes delivery state ('sending' → 'sent' | 'failed'), or is discarded.
+const statusListeners = [];
+export const onMessageStatus = (fn) => statusListeners.push(fn);
+const emitStatus = (msg) => statusListeners.forEach((fn) => fn(msg));
 
 // Presence channels keyed by group id, plus the current member-id set present in
 // each. Joined when a group's chat opens, left when it closes.
@@ -170,39 +174,80 @@ export async function loadMessages(groupId) {
     console.warn('load messages failed', error);
     return state.groupMessages[groupId] || [];
   }
-  state.groupMessages[groupId] = (data || []).reverse();
+  const loaded = (data || []).reverse();
+  // Keep our own not-yet-delivered messages (sending / failed) so a reload doesn't swallow them.
+  const unsent = (state.groupMessages[groupId] || []).filter((m) => m._status && m._status !== 'sent' && !loaded.some((x) => x.id === m.id));
+  state.groupMessages[groupId] = [...loaded, ...unsent];
   return state.groupMessages[groupId];
 }
 
-// Post a message to a group, then push to members not currently viewing the chat.
-// The realtime INSERT handler renders it (for us and everyone). Returns true on success.
-export async function sendMessage(groupId, rawBody) {
-  if (!cloudEnabled() || !state.user || !groupId) return false;
+// Send a message with an instant local echo. The bubble is created (and listeners told) BEFORE any
+// network call, with a client-generated id; delivery then runs in the background, one message at a
+// time so rapid sends keep their order. Returns the local message (or null if nothing to send).
+// The realtime INSERT echo carries the same id, so it dedups (and confirms delivery sooner).
+let sendChain = Promise.resolve();
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+
+export function sendMessage(groupId, rawBody) {
+  if (!cloudEnabled() || !state.user || !groupId) return null;
   const body = (rawBody || '').trim().slice(0, 2000);
-  if (!body) return false;
-  const { data, error } = await supabase
-    .from('group_messages')
-    .insert({ group_id: groupId, sender_id: state.user.id, body })
-    .select()
-    .single();
-  if (error) {
-    toastError('Could not send message: ' + error.message);
-    return false;
+  if (!body) return null;
+  const msg = { id: newId(), group_id: groupId, sender_id: state.user.id, body, created_at: new Date().toISOString(), _status: 'sending' };
+  (state.groupMessages[groupId] ||= []).push(msg);
+  messageListeners.forEach((fn) => fn(msg)); // paints now
+  enqueueDelivery(msg);
+  return msg;
+}
+
+function enqueueDelivery(msg) {
+  sendChain = sendChain.then(() => deliver(msg)).catch(() => {});
+}
+
+async function deliver(msg) {
+  if (msg._status === 'sent') return; // the realtime echo already confirmed it
+  const { error } = await supabase.from('group_messages').insert({ id: msg.id, group_id: msg.group_id, sender_id: msg.sender_id, body: msg.body });
+  // 23505 = duplicate id: an earlier attempt actually landed, so it counts as delivered.
+  if (error && error.code !== '23505') {
+    msg._status = 'failed';
+    emitStatus(msg);
+    return;
   }
-  // Show it immediately (optimistic): route the real inserted row through the same
-  // cache+dedup path the realtime echo uses, so the bubble paints now instead of after
-  // the server round-trip. The later postgres_changes echo is deduped by id (no-op).
-  if (data) onMessageInsert({ new: data });
+  if (msg._status !== 'sent') {
+    msg._status = 'sent';
+    emitStatus(msg);
+  }
   // Notify only members who aren't currently in this chat (offline for chat).
-  // presentByGroup holds the ids known to be viewing; everyone else gets a push.
-  const present = presentByGroup[groupId] || new Set();
-  const offline = (state.groups.find((g) => g.id === groupId)?.members || [])
+  const present = presentByGroup[msg.group_id] || new Set();
+  const offline = (state.groups.find((g) => g.id === msg.group_id)?.members || [])
     .map((m) => m.id)
     .filter((id) => id !== state.user.id && !present.has(id));
   if (offline.length) {
-    notifyGroup('chat_message', groupId, `${meName()}: ${body}`, { recipientIds: offline, chat: true });
+    notifyGroup('chat_message', msg.group_id, `${meName()}: ${msg.body}`, { recipientIds: offline, chat: true });
   }
-  return true;
+}
+
+// Try a failed message again (same id, so a half-landed first attempt can't duplicate).
+export function retryMessage(groupId, id) {
+  const msg = (state.groupMessages[groupId] || []).find((m) => m.id === id);
+  if (!msg || msg._status !== 'failed') return;
+  msg._status = 'sending';
+  emitStatus(msg);
+  enqueueDelivery(msg);
+}
+
+// Drop a message that never went out.
+export function discardMessage(groupId, id) {
+  const list = state.groupMessages[groupId] || [];
+  const i = list.findIndex((m) => m.id === id && m._status === 'failed');
+  if (i < 0) return;
+  const [msg] = list.splice(i, 1);
+  msg._status = 'discarded';
+  emitStatus(msg);
 }
 
 // Join a group's chat presence channel: track ourselves as present and keep the
@@ -811,7 +856,15 @@ function onMessageInsert(payload) {
   const msg = payload.new;
   if (!msg || !msg.group_id) return;
   const list = (state.groupMessages[msg.group_id] ||= []);
-  if (list.some((m) => m.id === msg.id)) return; // already have it
+  const have = list.find((m) => m.id === msg.id);
+  if (have) {
+    // The echo of a message we sent: the server has it, so the tick can go solid right away.
+    if (have._status && have._status !== 'sent') {
+      have._status = 'sent';
+      emitStatus(have);
+    }
+    return;
+  }
   list.push(msg);
   messageListeners.forEach((fn) => fn(msg));
 }

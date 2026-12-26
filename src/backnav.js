@@ -12,7 +12,7 @@
 import { $ } from './dom.js';
 import { closeWheel } from './views/wheelPicker.js';
 
-const LAYER = '.modal, .overlay, .split-dlg, .wheel';
+const LAYER = '.modal, .overlay, .split-dlg, .wheel, .hero-crew';
 const SCREEN_BACK = {
   catview: 'catbackbtn',
   analytics: 'anBackBtn',
