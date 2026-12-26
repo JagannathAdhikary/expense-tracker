@@ -244,8 +244,16 @@
           <button class="group-members-btn" id="membersBtn">
             <span id="groupMemberCount"></span>
           </button>
-          <div class="group-hero-avatars" id="groupHeroAvatars"></div>
+          <div class="group-hero-avatars" id="groupHeroAvatars" role="button" tabindex="0" aria-label="Show all members" aria-expanded="false"></div>
         </div>
+      </div>
+      <!-- Everyone in the group: grows out of the avatar stack when it's tapped (views/heroCrew.js). -->
+      <div class="hero-crew" id="heroCrew" aria-hidden="true">
+        <div class="hero-crew-head">
+          <span class="hero-crew-title" id="heroCrewTitle"></span>
+          <button type="button" class="sheet-close hero-crew-x" id="heroCrewClose" aria-label="Close members">&times;</button>
+        </div>
+        <div class="hero-crew-grid" id="heroCrewGrid"></div>
       </div>
     </div>
     <div class="gd-tabs" id="gdTabs" role="tablist">
@@ -263,8 +271,11 @@
     </div>
     <div id="gdPaneChat" hidden>
       <div class="chat-scroll" id="chatMessages"></div>
+      <button type="button" class="chat-down" id="chatToBottom" aria-label="Jump to latest message" hidden></button>
       <form class="chat-compose" id="chatCompose" autocomplete="off">
-        <input id="chatInput" type="text" placeholder="Message…" maxlength="2000" aria-label="Message" />
+        <div class="chat-field">
+          <textarea id="chatInput" rows="1" placeholder="Message…" maxlength="2000" aria-label="Message" enterkeyhint="send"></textarea>
+        </div>
         <button type="submit" id="chatSend" class="chat-send" aria-label="Send"></button>
       </form>
     </div>

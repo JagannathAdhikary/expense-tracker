@@ -7,7 +7,7 @@ import { cloudEnabled } from '../supabase.js';
 import { fmt } from '../format.js';
 import { friendlyDate, payBadge } from '../format.js';
 import { $ } from '../dom.js';
-import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, settleAllMyDebts, deleteGroup, setGroupRetired, setGroupSimplify, myFriends, addMemberToGroup, findUserByPhone, leaveGroup, groupDisplayName, directNameParts, loadMessages, sendMessage, joinChatPresence, leaveChatPresence, onMessage } from '../features/groups.js';
+import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, settleAllMyDebts, deleteGroup, setGroupRetired, setGroupSimplify, myFriends, addMemberToGroup, findUserByPhone, leaveGroup, groupDisplayName, directNameParts, loadMessages, sendMessage, retryMessage, discardMessage, joinChatPresence, leaveChatPresence, onMessage, onMessageStatus } from '../features/groups.js';
 import { openEditGroup, showAddForGroup } from './addEdit.js';
 import { expenseHasPayment, owedByUserInGroup, owedToUserInGroup, totalShareInGroup } from '../cloudrows.js';
 import { toastError, toastSuccess } from '../toast.js';
@@ -19,6 +19,9 @@ import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../f
 import { skelExpenseList, skelGroupTiles, skelChat } from '../skeleton.js';
 import { resist, unresist, springStep, settled } from '../rubberband.js';
 import { enhanceSwipe } from './swipe.js';
+import { setCrew, closeCrew, initHeroCrew } from './heroCrew.js';
+import { esc } from '../splitSearch.js';
+import { layoutMessages, nextFlags, localDay, hueOf } from '../chatmodel.js';
 import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
@@ -545,6 +548,17 @@ function renderGroupDetail() {
   const extra = g.members.length - shown.length;
   $('groupHeroAvatars').innerHTML =
     shown.map((m) => memberAvatar(g, m.id, 'hero-av')).join('') + (extra > 0 ? `<span class="hero-av hero-av-more">+${extra}</span>` : '');
+  // Tapping the stack fans out every member (not just the 5 + N shown here).
+  setCrew(
+    `${memCount} member${memCount === 1 ? '' : 's'}`,
+    g.members
+      .map((m, i) => {
+        const me = state.user && m.id === state.user.id;
+        const first = String(m.name || 'Member').trim().split(/\s+/)[0];
+        return `<div class="crew-m" style="--i:${Math.min(i, 14)}">${memberAvatar(g, m.id, 'crew-av')}<span class="crew-n">${esc(me ? 'You' : first)}</span></div>`;
+      })
+      .join(''),
+  );
 
   // Retired (read-only) group: show a banner and hide the add-expense FAB.
   if (g.retired) {
@@ -721,24 +735,46 @@ function chatUnreadDivider() {
   return wrap;
 }
 
-// Build one chat bubble as a DOM node (textContent-safe for user input). Consecutive
-// messages from the same sender omit the repeated name/avatar for a cleaner thread.
-function chatBubble(g, msg, showMeta) {
-  const mine = msg.sender_id === state.user?.id;
+// A centred day chip ("Today", "Yesterday", "Sat, 19 Dec") where the day changes.
+function chatDayChip(iso) {
   const wrap = document.createElement('div');
-  wrap.className = `chat-row ${mine ? 'mine' : 'theirs'}${showMeta ? ' with-meta' : ''}`;
+  wrap.className = 'chat-day';
+  const chip = document.createElement('span');
+  chip.textContent = friendlyDate(localDay(iso));
+  wrap.appendChild(chip);
+  return wrap;
+}
+
+// The little delivery marker at the end of one of OUR bubbles: ring (sending) → tick (sent) → ! (failed).
+function chatStateIcon(status) {
+  if (status === 'failed') return '<span class="chat-st failed" aria-label="Not sent">!</span>';
+  if (status === 'sending') return '<span class="chat-st sending" aria-label="Sending"></span>';
+  return `<span class="chat-st sent" aria-label="Sent">${icon.check({ size: 12 })}</span>`;
+}
+const CHAT_FAIL = '<button type="button" data-act="retry">Retry</button><span>·</span><button type="button" data-act="del">Delete</button>';
+
+// Build one chat bubble as a DOM node (textContent-safe for user input). `start` / `end` say where the
+// message sits in a run from one sender: the name shows on the first, the avatar on the last, and the
+// corners between them tighten so a run reads as one stack.
+function chatBubble(g, msg, { start, end }) {
+  const mine = msg.sender_id === state.user?.id;
+  const status = mine ? msg._status || 'sent' : '';
+  const wrap = document.createElement('div');
+  wrap.className = `chat-row ${mine ? 'mine' : 'theirs'}${start ? ' grp-start' : ''}${end ? ' grp-end' : ''}${status ? ' st-' + status : ''}`;
   wrap.dataset.sender = msg.sender_id;
   if (msg.id) wrap.dataset.mid = msg.id; // identity for de-dup (optimistic send vs. echo)
-  if (showMeta && !mine) {
+  if (!mine && end) {
     const av = document.createElement('span');
     av.innerHTML = memberAvatar(g, msg.sender_id, 'chat-av');
     wrap.appendChild(av.firstElementChild);
+    wrap.classList.add('has-av');
   }
   const col = document.createElement('div');
   col.className = 'chat-col';
-  if (showMeta && !mine) {
+  if (start && !mine) {
     const nm = document.createElement('span');
     nm.className = 'chat-sender';
+    nm.style.color = `hsl(${hueOf(msg.sender_id)} 42% 36%)`;
     nm.textContent = memberName(g, msg.sender_id);
     col.appendChild(nm);
   }
@@ -747,12 +783,18 @@ function chatBubble(g, msg, showMeta) {
   const txt = document.createElement('span');
   txt.className = 'chat-text';
   txt.textContent = msg.body;
-  const time = document.createElement('span');
-  time.className = 'chat-time';
-  time.textContent = chatTime(msg.created_at);
+  const meta = document.createElement('span');
+  meta.className = 'chat-meta';
+  meta.innerHTML = `<span class="chat-time">${chatTime(msg.created_at)}</span>${mine ? chatStateIcon(status) : ''}`;
   bubble.appendChild(txt);
-  bubble.appendChild(time);
+  bubble.appendChild(meta);
   col.appendChild(bubble);
+  if (status === 'failed') {
+    const f = document.createElement('div');
+    f.className = 'chat-fail';
+    f.innerHTML = 'Not sent · ' + CHAT_FAIL;
+    col.appendChild(f);
+  }
   wrap.appendChild(col);
   return wrap;
 }
@@ -780,40 +822,87 @@ function renderGroupChat(g, unread = 0) {
   }
   // The first unseen message is the Nth-from-last, where N = unread count.
   const firstUnseen = unread > 0 ? Math.max(0, msgs.length - unread) : -1;
-  let prevSender = null;
   let unreadMark = null;
-  msgs.forEach((m, i) => {
+  layoutMessages(msgs, { breakAt: firstUnseen }).forEach((o, i) => {
+    if (o.newDay) frag.appendChild(chatDayChip(o.msg.created_at));
     if (i === firstUnseen) {
       unreadMark = chatUnreadDivider();
       frag.appendChild(unreadMark);
-      prevSender = null; // force meta after the divider
     }
-    frag.appendChild(chatBubble(g, m, m.sender_id !== prevSender));
-    prevSender = m.sender_id;
+    frag.appendChild(chatBubble(g, o.msg, o));
   });
   box.appendChild(frag);
   // Land on the first unseen message if there is one, else at the very bottom.
   if (unreadMark) box.scrollTop = unreadMark.offsetTop - 8;
   else box.scrollTop = box.scrollHeight;
+  updateJumpBtn();
 }
 
-// Append a single newly-arrived message to the open chat (live), keeping the
-// sender-grouping and autoscroll — used by the realtime handler when this chat is
-// the visible pane. New bubbles animate in.
+// Append one message to the open chat (our own instant echo, or a live arrival), extending the run
+// above it when it's the same sender. Our own messages always scroll into view; others only when
+// you're already near the bottom — otherwise the jump button counts them.
 function appendChatMessage(g, msg) {
   const box = $('chatMessages');
   if (msg.id && box.querySelector(`[data-mid="${msg.id}"]`)) return; // already shown
   const empty = box.querySelector('.empty');
   if (empty) box.innerHTML = '';
-  const prevSender = box.querySelector('.chat-row:last-of-type')?.dataset?.sender || null;
-  const showMeta = msg.sender_id !== prevSender;
-  const node = chatBubble(g, msg, showMeta);
-  node.dataset.sender = msg.sender_id;
+  const list = state.groupMessages[g.id] || [];
+  const at = list.indexOf(msg);
+  const f = nextFlags(at > 0 ? list[at - 1] : null, msg);
+  if (f.newDay) box.appendChild(chatDayChip(msg.created_at));
+  const last = box.lastElementChild;
+  if (!f.start && last?.classList.contains('chat-row')) {
+    // The previous bubble is no longer the end of its run: tighten its corners, hand the avatar on.
+    last.classList.remove('grp-end', 'has-av');
+    last.querySelector('.chat-av')?.remove();
+  }
+  const node = chatBubble(g, msg, { start: f.start, end: true });
+  const mine = msg.sender_id === state.user?.id;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
   node.classList.add('chat-enter');
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.appendChild(node);
   requestAnimationFrame(() => node.classList.remove('chat-enter'));
-  if (nearBottom) box.scrollTop = box.scrollHeight;
+  if (mine || nearBottom) box.scrollTop = box.scrollHeight;
+  else bumpJump();
+}
+
+// A message of ours changed delivery state (sending → sent / failed) or was discarded.
+function updateChatStatus(msg) {
+  const g = state.groups.find((x) => x.id === msg.group_id);
+  if (!g || msg.group_id !== state.openGroupId) return;
+  if (msg._status === 'discarded') {
+    renderGroupChat(g); // rare: re-lay the thread so the neighbours' corners are right
+    return;
+  }
+  const row = $('chatMessages').querySelector(`[data-mid="${msg.id}"]`);
+  if (!row) return;
+  row.classList.remove('st-sending', 'st-sent', 'st-failed');
+  row.classList.add('st-' + msg._status);
+  row.querySelector('.chat-st')?.replaceWith(Object.assign(document.createElement('span'), { innerHTML: chatStateIcon(msg._status) }).firstElementChild);
+  const col = row.querySelector('.chat-col');
+  col.querySelector('.chat-fail')?.remove();
+  if (msg._status === 'failed') {
+    const f = document.createElement('div');
+    f.className = 'chat-fail';
+    f.innerHTML = 'Not sent · ' + CHAT_FAIL;
+    col.appendChild(f);
+  }
+}
+
+// "Jump to latest" button: shown once you've scrolled well up; carries a count of what arrived meanwhile.
+function updateJumpBtn() {
+  const box = $('chatMessages');
+  const btn = $('chatToBottom');
+  if (!btn) return;
+  const far = box.scrollHeight - box.scrollTop - box.clientHeight > 260;
+  btn.hidden = !far;
+  if (!far) btn.dataset.n = '';
+}
+function bumpJump() {
+  const btn = $('chatToBottom');
+  btn.dataset.n = String((Number(btn.dataset.n) || 0) + 1);
+  btn.querySelector('.chat-down-n').textContent = btn.dataset.n;
+  updateJumpBtn();
 }
 
 // Enable or disable the chat compose bar. A retired group is read-only: the input +
@@ -1080,6 +1169,7 @@ function movePill(animate) {
 async function applyGdTab(name, { animate = true } = {}) {
   const seq = ++tabSeq;
   cancelHeroAnim(); // a quick second tap must not fight a half-finished shutter
+  closeCrew(true);
   gdTab = name;
   document.querySelectorAll('#gdTabs .gd-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   movePill(animate);
@@ -1188,6 +1278,7 @@ export function closeGroupsPopover() {
 export function showGroupDetail(id, focusExpId = null, openChat = false, opts = {}) {
   // Leaving any previously-open group's chat: drop its presence.
   if (state.openGroupId && state.openGroupId !== id) leaveChatPresence(state.openGroupId);
+  closeCrew(true);
   state.openGroupId = id;
   state.focusGroupExpId = focusExpId;
   gdTab = 'expenses'; // default; applyGdTab flips to chat below when requested
@@ -1445,6 +1536,7 @@ export function initGroupsView() {
   // Cover gear -> full-screen group settings. Members button -> add-member picker.
   $('groupGearBtn').onclick = showGroupSettings;
   $('membersBtn').onclick = openMemberPicker;
+  initHeroCrew();
   // Solidify the top bar as the cover scrolls away (one update per animation frame).
   let topbarTick = false;
   window.addEventListener('scroll', () => {
@@ -1569,19 +1661,53 @@ export function initGroupsView() {
     if (tab) applyGdTab(tab.dataset.tab);
   });
 
-  // Compose: send on submit (Enter or the Send button), then clear + refocus.
-  $('chatCompose').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  // Compose. Sending is instant: the bubble appears the moment you press send (the network comes
+  // after, in the background), the box clears, and focus stays so the keyboard doesn't flicker.
+  {
     const input = $('chatInput');
-    const body = input.value;
-    if (!body.trim() || !state.openGroupId) return;
-    // Retired groups are read-only — never send (the bar is disabled, but guard anyway).
-    const g = state.groups.find((x) => x.id === state.openGroupId);
-    if (g?.retired) return;
-    input.value = '';
-    input.focus();
-    const ok = await sendMessage(state.openGroupId, body);
-    if (!ok) input.value = body; // restore so the user can retry
+    const form = $('chatCompose');
+    const fit = () => {
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+      form.classList.toggle('has-text', !!input.value.trim());
+    };
+    input.addEventListener('input', fit);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    $('chatSend').addEventListener('mousedown', (e) => e.preventDefault()); // keep the keyboard open
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const body = input.value;
+      if (!body.trim() || !state.openGroupId) return;
+      // Retired groups are read-only — never send (the bar is disabled, but guard anyway).
+      const g = state.groups.find((x) => x.id === state.openGroupId);
+      if (g?.retired) return;
+      input.value = '';
+      fit();
+      input.focus();
+      if (!sendMessage(state.openGroupId, body)) {
+        input.value = body; // couldn't even queue it (signed out?) — keep the text
+        fit();
+      }
+    });
+  }
+  onMessageStatus(updateChatStatus);
+  $('chatMessages').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    const row = b?.closest('.chat-row');
+    if (!b || !row || !state.openGroupId) return;
+    if (b.dataset.act === 'retry') retryMessage(state.openGroupId, row.dataset.mid);
+    else if (b.dataset.act === 'del') discardMessage(state.openGroupId, row.dataset.mid);
+  });
+  $('chatMessages').addEventListener('scroll', updateJumpBtn, { passive: true });
+  $('chatToBottom').innerHTML = `${icon.chevronDown ? icon.chevronDown({ size: 18 }) : '↓'}<span class="chat-down-n"></span>`;
+  $('chatToBottom').addEventListener('click', () => {
+    const box = $('chatMessages');
+    box.scrollTo({ top: box.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
   });
 
   // Live incoming messages (from the shared realtime channel). If it's for the

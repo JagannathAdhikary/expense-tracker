@@ -7,22 +7,24 @@
 // Vertical scrolling is untouched (touch-action:pan-y). To remove: delete this file, its two
 // enhanceSwipe() calls (views/list.js, views/groups.js) and the `.swipe-*` CSS.
 
-const ACTIONS = '.txn-actions .icon-btn:not(.settle), .ge-btns .icon-btn';
+const ACTIONS = '.txn-actions .icon-btn, .ge-btns .icon-btn';
 const SLOP = 8;
 const bound = new WeakSet();
 let openRow = null; // the .swipe-row currently open
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const labelOf = (b) => (b.matches('.edit,.gedit,.myedit') ? 'Edit' : 'Delete');
+const labelOf = (b) => (b.matches('.settle') ? 'Settle' : b.matches('.edit,.gedit,.myedit') ? 'Edit' : 'Delete');
 
 function build(card) {
   if (card.parentElement?.classList.contains('swipe-row')) return;
-  const btns = [...card.querySelectorAll(ACTIONS)];
+  // Settle (the green ✓ that marks your share paid) goes first, so it's the one nearest the top / the card.
+  const btns = [...card.querySelectorAll(ACTIONS)].sort((a, b) => b.matches('.settle') - a.matches('.settle'));
   if (!btns.length) return;
   const row = document.createElement('div');
   row.className = 'swipe-row';
   const tray = document.createElement('div');
   tray.className = 'swipe-tray';
+  tray.dataset.n = String(btns.length);
   btns.forEach((b) => {
     b.classList.add('swipe-act');
     b.setAttribute('aria-label', labelOf(b));
