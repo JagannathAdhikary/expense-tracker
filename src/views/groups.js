@@ -520,16 +520,22 @@ function renderGroupDetail() {
       .map((o) => {
         const name = memberName(g, o.payerId);
         const settleBtn = g.retired ? '' : `<button class="owe-settle" data-payer="${o.payerId}">Settle</button>`;
-        return `<div class="owe-row">
-          <span class="owe-name">${name}</span>
-          <span class="owe-amt">${fmt(o.amount)}</span>
+        return `<div class="bal-row">
+          ${memberAvatar(g, o.payerId, 'bal-av')}
+          <span class="bal-name">${esc(name)}</span>
+          <span class="bal-amt">${fmt(o.amount)}</span>
           ${settleBtn}
         </div>`;
       })
       .join('');
+    const n = owe.byPayer.length;
     $('groupOwe').innerHTML = `
-      <div class="owe-card">
-        <div class="owe-head"><span>You owe${g.simplifyDebts ? ' <span class="simplified-tag">simplified</span>' : ''}</span><span class="owe-total">${fmt(owe.total)}</span></div>
+      <div class="bal-card owe">
+        <div class="bal-head">
+          <span class="bal-kicker"><b aria-hidden="true">↙</b>You owe${g.simplifyDebts ? ' <span class="simplified-tag">simplified</span>' : ''}</span>
+          <span class="bal-total">${fmt(owe.total)}</span>
+          <small>to ${n} ${n === 1 ? 'person' : 'people'}</small>
+        </div>
         ${rows}
       </div>`;
   } else {
@@ -550,11 +556,16 @@ function renderGroupDetail() {
   const owedTo = owedToUserInGroup(g.id);
   if (owedTo.total > 0) {
     const rows = owedTo.byDebtor
-      .map((o) => `<div class="owe-row"><span class="owe-name">${memberName(g, o.debtorId)}</span><span class="owe-amt owed-to">${fmt(o.amount)}</span></div>`)
+      .map((o) => `<div class="bal-row">${memberAvatar(g, o.debtorId, 'bal-av')}<span class="bal-name">${esc(memberName(g, o.debtorId))}</span><span class="bal-amt">${fmt(o.amount)}</span></div>`)
       .join('');
+    const n = owedTo.byDebtor.length;
     $('groupOwedTo').innerHTML = `
-      <div class="owe-card owed-to-card">
-        <div class="owe-head owed-to-head"><span>Owed to you</span><span class="owe-total">${fmt(owedTo.total)}</span></div>
+      <div class="bal-card owed">
+        <div class="bal-head">
+          <span class="bal-kicker"><b aria-hidden="true">↗</b>Owed to you</span>
+          <span class="bal-total">${fmt(owedTo.total)}</span>
+          <small>from ${n} ${n === 1 ? 'person' : 'people'}</small>
+        </div>
         ${rows}
       </div>`;
   } else {
