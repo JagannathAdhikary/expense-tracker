@@ -64,6 +64,8 @@ export function initHeader() {
     if (el) el.innerHTML = icon.back({ size: 20 });
   });
 
+  $('mprev').innerHTML = icon.chevronLeft({ size: 18 });
+  $('mnext').innerHTML = icon.chevronRight({ size: 18 });
   $('mprev').onclick = () => {
     state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() - 1, 1);
     document.dispatchEvent(new CustomEvent('month-change'));

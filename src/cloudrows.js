@@ -148,6 +148,18 @@ export function sharedRows() {
       ts: spentTs(exp.spent_on, exp.spent_at, exp.created_at ? new Date(exp.created_at).getTime() : null),
       id: exp.id,
       groupId: exp.group_id, // group this expense belongs to (for navigation)
+      total: Number(exp.amount), // the whole expense (rows show only the viewer's share)
+      payerId: exp.payer_id,
+      // Who owes the payer what (viewer paid: everyone else's share; viewer owes: just the viewer's own).
+      shares: rowsFor
+        .filter((sp) => sp.debtor_id !== exp.payer_id && (iPaid || sp.debtor_id === uid))
+        .map((sp) => ({
+          uid: sp.debtor_id,
+          name: sp.debtor_id === uid ? 'You' : state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === sp.debtor_id)?.name || 'Member',
+          amt: Number(sp.share_amount),
+          done: sp.status === 'done',
+        })),
+      payerName: iPaid ? 'You' : (state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === exp.payer_id)?.name || 'Member'),
       groupExpId: exp.id, // stable id of the group_expenses row (for edit)
       canEdit: iPaid, // only the payer may edit
       canDelete: iPaid && !anySettled, // payer, and only before anyone settles
@@ -167,7 +179,7 @@ export function sharedRows() {
           : others.length > 0
             ? { label: 'all settled', cls: 'shared-done' }
             : { label: 'you paid', cls: 'shared-neutral' };
-      rows.push({ ...base, amt, pending: false, badge, meta: groupName(exp.group_id) });
+      rows.push({ ...base, role: 'paid', amt, pending: false, badge, meta: groupName(exp.group_id) });
     } else {
       const mine = rowsFor.find((s) => s.debtor_id === uid);
       if (!mine) continue; // not involved
@@ -178,9 +190,9 @@ export function sharedRows() {
       // (never the payer's — that's private to the payer).
       const personal = { cat: mine.cat || base.cat, desc: mine.note || base.desc, pay: mine.pay || null };
       if (mine.status === 'pending') {
-        rows.push({ ...base, ...personal, amt: -Number(mine.share_amount), pending: true, settleId: mine.id, badge: { label: 'you owe', cls: 'shared-pending' }, meta: groupName(exp.group_id) });
+        rows.push({ ...base, ...personal, role: 'owe', amt: -Number(mine.share_amount), pending: true, settleId: mine.id, badge: { label: 'you owe', cls: 'shared-pending' }, meta: groupName(exp.group_id) });
       } else {
-        rows.push({ ...base, ...personal, amt: Number(mine.share_amount), pending: false, badge: { label: 'settled', cls: 'shared-done' }, meta: groupName(exp.group_id), editSplitId: mine.id });
+        rows.push({ ...base, ...personal, role: 'settled', amt: Number(mine.share_amount), pending: false, badge: { label: 'settled', cls: 'shared-done' }, meta: groupName(exp.group_id), editSplitId: mine.id });
       }
     }
   }

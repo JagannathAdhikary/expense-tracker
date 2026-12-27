@@ -31,9 +31,9 @@
 <div id="home" class="screen active">
   <header>
     <div class="mnav">
-      <button id="mprev" aria-label="Previous month">&#8249;</button>
-      <span id="mlbl"></span>
-      <button id="mnext" aria-label="Next month">&#8250;</button>
+      <button id="mprev" aria-label="Previous month"></button>
+      <span id="mlbl" aria-live="polite"></span>
+      <button id="mnext" aria-label="Next month"></button>
     </div>
     <div class="header-actions" id="homeActions"></div>
   </header>
@@ -53,7 +53,7 @@
     </div>
   </div>
   <div class="list-head">
-    <input type="search" id="searchInput" class="txn-search" placeholder="Search this month…" autocomplete="off" />
+    <label class="txn-find"><span class="txn-find-ico" id="searchIco"></span><input type="search" id="searchInput" class="txn-search" placeholder="Search this month" autocomplete="off" /></label>
     <button class="hdr-btn icon-only" id="filterBtn" aria-label="Filter transactions"></button>
   </div>
   <div id="filterBar" class="filter-bar" style="display:none"></div>
@@ -436,6 +436,15 @@
       <label>Payment methods</label>
       <div class="pay-chips" id="fltPays"></div>
     </div>
+    <div class="field">
+      <label>Show on each row</label>
+      <div class="pay-chips" id="fltShow">
+        <div class="pay-chip" data-show="cat">Category</div>
+        <div class="pay-chip" data-show="pay">Payment</div>
+        <div class="pay-chip" data-show="who">Group / paid by</div>
+      </div>
+      <p class="field-hint">Rows always show the icon, name, amount and time. Tap a row to see everything.</p>
+    </div>
     <div class="modal-actions">
       <button id="fltClear">Clear all</button>
       <button class="primary" id="fltApply">Apply</button>
@@ -516,22 +525,6 @@
       <button id="syncPromptNo">Not now</button>
       <button class="primary" id="syncPromptYes">Upload &amp; sync</button>
     </div>
-  </div>
-</div>
-
-<!-- GROUP EXPENSE DETAIL MODAL (basics + who paid / who hasn't + settle) -->
-<div class="modal" id="breakdownModal">
-  <div class="modal-box">
-    <div class="sheet-head">
-      <h3 id="breakdownTitle">Expense details</h3>
-      <button class="sheet-close" id="breakdownClose" aria-label="Close"></button>
-    </div>
-    <div id="expDetailMeta" class="exp-detail-meta"></div>
-    <div class="exp-detail-section" id="expDetailBreakdownWrap">
-      <div class="exp-detail-label" id="expDetailListLabel"></div>
-      <div class="cat-manage-list" id="breakdownList"></div>
-    </div>
-    <div id="expDetailAction"></div>
   </div>
 </div>
 
@@ -619,15 +612,27 @@
   </div>
 </div>
 
-<!-- SETTLE PAYMENT-METHOD MODAL -->
-<div class="modal" id="settlePayModal">
-  <div class="modal-box">
-    <h3>How did you pay it back?</h3>
-    <p style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">Pick the payment method you used to settle (optional — visible only to you).</p>
-    <div class="pay-chips" id="settlePayChips"></div>
+<!-- SETTLE SHEET: one popup — Pay now with UPI · Mark as settled · Cancel -->
+<div class="modal" id="settleSheet">
+  <div class="modal-box settle-box">
+    <h3>Settle up</h3>
+    <div class="ss-who">
+      <span class="ss-av" id="ssAvatar"></span>
+      <span class="ss-name" id="ssName"></span>
+      <span class="ss-upi" id="ssUpi"></span>
+    </div>
+    <div class="ss-amt" id="ssAmt"></div>
+    <p class="ss-hint" id="ssHint"></p>
+    <!-- Slide to settle. (A div, not a button, so Back / dismiss helpers can never "click" it.) -->
+    <div class="ss-slide" id="ssSlide" role="slider" tabindex="0" aria-label="Slide to mark as settled" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <span class="ss-fill"></span>
+      <span class="ss-label">Slide to mark as settled</span>
+      <span class="ss-knob" id="ssKnob"></span>
+      <span class="ss-ok"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Settled</span>
+    </div>
     <div class="modal-actions">
-      <button id="settlePaySkip">Skip</button>
-      <button class="primary" id="settlePayConfirm">Settle</button>
+      <button class="primary" id="ssPay"></button>
+      <button id="ssCancel">Close</button>
     </div>
   </div>
 </div>

@@ -8,11 +8,11 @@ import { $ } from '../dom.js';
 import { renderDateGroups, attachListHandler } from './list.js';
 import { render } from './home.js';
 import { showEdit, openEditGroup, openEditMySplit } from './addEdit.js';
-import { showGroupDetail } from './groups.js';
+import { showGroupDetail, confirmAndSettleShare } from './groups.js';
 import { sharedRowsForMonth, expenseHasPayment } from '../cloudrows.js';
-import { markShareDone, deleteGroupExpense } from '../features/groups.js';
+import { deleteGroupExpense } from '../features/groups.js';
 import { toastError } from '../toast.js';
-import { confirmModal, pickSettlePayment } from '../confirm.js';
+import { confirmModal } from '../confirm.js';
 import { navTo, navBack } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
 
@@ -53,10 +53,7 @@ export function initCategory() {
     onEdit: showEdit,
     rerender,
     onSettle: async (splitId) => {
-      const { confirmed, pay } = await pickSettlePayment();
-      if (!confirmed) return;
-      await markShareDone(splitId, pay);
-      rerender();
+      if (await confirmAndSettleShare(splitId)) rerender();
     },
     onEditGroup: (gid) => openEditGroup(gid),
     onEditMySplit: (sid) => openEditMySplit(sid),
@@ -66,7 +63,7 @@ export function initCategory() {
         toastError('This expense already has a settled share, so it can no longer be deleted.');
         return;
       }
-      if (!(await confirmModal('Delete this group expense for everyone? This cannot be undone.', { title: 'Delete expense', confirmLabel: 'Delete', danger: true }))) return;
+      if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
       await deleteGroupExpense(gid);
       rerender();
     },

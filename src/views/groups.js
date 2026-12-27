@@ -5,7 +5,7 @@
 import { state, groupCollapsed } from '../state.js';
 import { cloudEnabled } from '../supabase.js';
 import { fmt } from '../format.js';
-import { friendlyDate, payBadge } from '../format.js';
+import { friendlyDate, catByName } from '../format.js';
 import { $ } from '../dom.js';
 import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, settleAllMyDebts, deleteGroup, setGroupRetired, setGroupSimplify, myFriends, addMemberToGroup, findUserByPhone, leaveGroup, groupDisplayName, directNameParts, loadMessages, sendMessage, retryMessage, discardMessage, joinChatPresence, leaveChatPresence, onMessage, onMessageStatus } from '../features/groups.js';
 import { openEditGroup, showAddForGroup } from './addEdit.js';
@@ -14,12 +14,13 @@ import { toastError, toastSuccess } from '../toast.js';
 import { icon } from '../icons.js';
 import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
-import { confirmModal, pickSettlePayment } from '../confirm.js';
+import { confirmModal, settleSheet } from '../confirm.js';
 import { setGroupIcon, renameGroup, uploadGroupImage, setGroupPhoto } from '../features/groups.js';
 import { skelExpenseList, skelGroupTiles, skelChat } from '../skeleton.js';
 import { resist, unresist, springStep, settled } from '../rubberband.js';
 import { enhanceSwipe } from './swipe.js';
 import { setCrew, closeCrew, initHeroCrew } from './heroCrew.js';
+import { toggleRow, rowShow, bindRowKeys, roleTag, morePeople, moreTop, openKeys, restoreOpen } from './rowMore.js';
 import { esc } from '../splitSearch.js';
 import { layoutMessages, nextFlags, localDay, hueOf } from '../chatmodel.js';
 import { navTo, navBack, navReset, setReturnViaHandler, setUrlExtras, setUrlParam, refreshUrl } from '../nav.js';
@@ -165,7 +166,7 @@ function avatarColor(userId) {
 
 // Render a member's avatar (photo if available, else a colored initial circle).
 // `extraClass` lets callers size it (e.g. the expense-tile icon slot).
-function memberAvatar(group, userId, extraClass = '') {
+export function memberAvatar(group, userId, extraClass = '') {
   const m = group.members.find((x) => x.id === userId);
   const name = m ? m.name : 'Member';
   const cls = `member-avatar${extraClass ? ' ' + extraClass : ''}`;
@@ -185,48 +186,35 @@ function buildInvite(g) {
   return { url, text };
 }
 
-// Settle a single expense share: confirm first (so a tap can't commit money
-// by accident), then pick a payment method, then mark done. Returns true if it
+// Ask to settle `amount` with `payeeId` in one popup (Pay now using UPI · Mark as settled · Cancel). The UPI
+// button is offered when the payee has a UPI id. Resolves { confirmed, pay }.
+function askSettle(group, payeeId, amount, { note = '', hint = '' } = {}) {
+  const payee = group?.members.find((m) => m.id === payeeId);
+  const link = payee?.upi ? buildUpiLink({ pa: payee.upi, pn: payee.name, amount, note }) : null;
+  return settleSheet({
+    amount: fmt(amount),
+    name: payee ? payee.name : 'them',
+    avatar: payee ? memberAvatar(group, payeeId, 'ss-av-img') : '',
+    upi: link ? payee.upi : '',
+    link,
+    hint,
+  });
+}
+
+// Settle a single expense share through the one settle popup, then mark it done. Returns true if it
 // actually settled, so callers can close a modal / re-render only on success.
-// Exported so the main transaction list can reuse the same rich flow.
+// Exported so the main transaction list can reuse the same flow.
 export async function confirmAndSettleShare(splitId) {
   const split = state.mySplits.find((s) => s.id === splitId);
-  const amt = split ? fmt(split.share_amount) : 'your share';
-  // Offer to pay the expense's payer via UPI first (if they have a UPI ID).
-  if (split) {
-    const exp = state.groupExpenses.find((e) => e.id === split.expense_id);
-    const g = exp && state.groups.find((x) => x.id === exp.group_id);
-    if (exp && g && exp.payer_id !== state.user?.id) {
-      // Note: "<group>: <expense title>" so the payer sees what it's for.
-      const title = exp.description || 'Group expense';
-      await offerUpiPay(g, exp.payer_id, Number(split.share_amount), `${g.name}: ${title}`);
-    }
-  }
-  if (!(await confirmModal(`Mark your share of ${amt} as settled? Do this once you've actually paid it back.`, { title: 'Settle share', confirmLabel: 'Continue' }))) return false;
-  const { confirmed, pay } = await pickSettlePayment();
+  if (!split) return false;
+  const exp = state.groupExpenses.find((e) => e.id === split.expense_id);
+  const g = exp && state.groups.find((x) => x.id === exp.group_id);
+  const title = exp?.description || 'Group expense';
+  // Note: "<group>: <expense title>" so the payer sees what it's for.
+  const { confirmed, pay } = await askSettle(g, exp?.payer_id, Number(split.share_amount), { note: `${g ? g.name + ': ' : ''}${title}`, hint: `For “${title}”` });
   if (!confirmed) return false;
   await markShareDone(splitId, pay);
   return true;
-}
-
-// If the payee has a UPI ID, offer to open a UPI app pre-filled to pay them. This
-// only launches the payment — it can't confirm success, so the caller still runs
-// the normal "mark settled" step afterward. No-op (returns silently) when the
-// payee has no UPI ID or we're not on a device that resolves upi:// links.
-async function offerUpiPay(group, payeeId, amount, note) {
-  const payee = group?.members.find((m) => m.id === payeeId);
-  const link = payee && payee.upi ? buildUpiLink({ pa: payee.upi, pn: payee.name, amount, note }) : null;
-  if (!link) return; // no UPI id / invalid -> skip straight to manual settle
-  const name = payee.name;
-  const ok = await confirmModal(`Pay ${fmt(amount)} to ${name} (${payee.upi}) via UPI? This opens your UPI app — come back and confirm once it's done.`, {
-    title: 'Pay via UPI',
-    confirmLabel: 'Open UPI app',
-    cancelLabel: 'Skip',
-  });
-  if (ok) {
-    // Launch the UPI app chooser (Android). Harmless no-op link elsewhere.
-    window.location.href = link;
-  }
 }
 
 // "Wed, 5 Feb · 3:42 pm" — friendly spent-on date plus the time it was spent (older expenses
@@ -334,78 +322,6 @@ function groupTile(g) {
     </button>`;
 }
 
-// Show a group expense's full details in a modal. Works for every expense:
-//  - one you paid: basics + the per-member "who's settled / still pending" list.
-//  - one you owe: basics + your share, plus a "Mark done" button while pending.
-function showExpenseDetail(expId) {
-  const g = state.groups.find((x) => x.id === state.openGroupId);
-  const exp = state.groupExpenses.find((e) => e.id === expId);
-  if (!g || !exp) return;
-
-  const iPaid = exp.payer_id === state.user?.id;
-  const mine = splitsFor(expId).find((s) => s.debtor_id === state.user?.id);
-  const who = iPaid ? 'You' : memberName(g, exp.payer_id);
-  const when = dateTimeLabel(exp.spent_on, exp.created_at, exp.spent_at);
-  // Payer sees how they paid; a debtor sees only their own settlement method.
-  const payMethod = iPaid ? exp.pay : mine && mine.pay;
-
-  $('breakdownTitle').textContent = exp.description || 'Expense details';
-
-  // Basic details block — shown for every expense.
-  const metaRows = [
-    { label: 'Date', value: when },
-    { label: iPaid ? 'You paid' : `${who} paid`, value: fmt(exp.amount) + payBadge(payMethod) },
-  ];
-  if (mine) metaRows.push({ label: 'Your share', value: fmt(mine.share_amount) });
-  $('expDetailMeta').innerHTML = metaRows
-    .map((r) => `<div class="edm-row"><span class="edm-label">${r.label}</span><span class="edm-value">${r.value}</span></div>`)
-    .join('');
-
-  // Per-member breakdown — only meaningful for the payer (who's paid them back).
-  const wrap = $('expDetailBreakdownWrap');
-  if (iPaid) {
-    wrap.style.display = '';
-    $('expDetailListLabel').textContent = 'Split breakdown';
-    const rows = splitsFor(expId)
-      .slice()
-      .sort((a, b) => (a.debtor_id === exp.payer_id ? -1 : b.debtor_id === exp.payer_id ? 1 : 0))
-      .map((s) => {
-        const isPayer = s.debtor_id === exp.payer_id;
-        const name = memberName(g, s.debtor_id) + (s.debtor_id === state.user?.id ? ' (you)' : '');
-        // The payer fronted the whole expense; everyone else is settled or pending.
-        const badge = isPayer
-          ? '<span class="pay-badge pay-custom">paid in full</span>'
-          : s.status === 'done'
-            ? '<span class="pay-badge shared-done">settled ✓</span>'
-            : '<span class="pay-badge shared-pending">pending</span>';
-        return `<div class="cat-manage-row"><div class="cm-name">${name}</div><span class="cm-count">${fmt(s.share_amount)}</span>${badge}</div>`;
-      })
-      .join('');
-    $('breakdownList').innerHTML = rows || '<div style="color:#888;font-size:13px">No splits.</div>';
-  } else {
-    wrap.style.display = 'none';
-    $('breakdownList').innerHTML = '';
-  }
-
-  // Action footer — a full-width "Settle your share" for a pending share you
-  // owe, or a status badge once it's settled. In a retired (read-only) group the
-  // settle button is replaced by a plain "you owe" badge so no settle can start.
-  const action = $('expDetailAction');
-  if (mine && !iPaid && Number(mine.share_amount) > 0) {
-    if (mine.status !== 'pending') {
-      action.innerHTML = `<div class="exp-detail-done">Settled ${fmt(mine.share_amount)} ✓</div>`;
-    } else if (g.retired) {
-      action.innerHTML = `<div class="exp-detail-owe">You owe ${fmt(mine.share_amount)}</div>`;
-    } else {
-      action.innerHTML = `<button class="exp-detail-settle" data-settle="${mine.id}">Settle your share ${fmt(mine.share_amount)}</button>`;
-    }
-  } else {
-    action.innerHTML = '';
-  }
-
-  $('breakdownModal').classList.add('open');
-}
-
 // Group cover editor — pick a cover design, or upload a photo. Any member.
 let giSelTheme = DEFAULT_GROUP_THEME;
 let giPhotoFile = null; // pending upload
@@ -433,54 +349,64 @@ function openGroupIconModal() {
   $('groupIconModal').classList.add('open');
 }
 
-// Build one group-expense tile (icon/info + status/edit + optional settle
-// footer). `g` is the owning group. Every tile is tappable to open its detail.
+// Build one group-expense row: payer avatar, description, amount + time on the right. Tapping the row
+// expands its details in place (who paid, your share, the split breakdown, Settle / Edit / Delete).
+// What shows under the description (category / payment / paid-by) is chosen in the Filter sheet.
 function renderExpenseTile(e, g) {
-  const mine = splitsFor(e.id).find((s) => s.debtor_id === state.user?.id);
-  const iPaid = e.payer_id === state.user?.id;
-  // A retired group is read-only: no settle button and no edit/delete. A pending
-  // owed share still shows its "you owe" pill (below) so the balance is visible.
-  const readOnly = !!g.retired;
-  // Status pill (compact, top-right). For a pending share you owe, the full
-  // "Settle" footer button below carries the amount, so no pill — unless the
-  // group is retired (no footer button), where we surface the owed pill instead.
-  let status = '';
-  if (mine && !iPaid && Number(mine.share_amount) > 0) {
-    if (mine.status !== 'pending') status = `<span class="pay-badge shared-done">settled ✓</span>`;
-    else if (readOnly) status = `<span class="pay-badge shared-pending">you owe ${fmt(mine.share_amount)}</span>`;
-  } else if (iPaid) {
-    const pend = splitsFor(e.id).filter((s) => s.debtor_id !== state.user?.id && s.status === 'pending').length;
-    status = pend > 0 ? `<span class="pay-badge shared-pending">${pend} pending</span>` : `<span class="pay-badge shared-done">all settled</span>`;
-  }
-  // Full-width footer action: a pending share you owe gets its own settle
-  // button here (never truncated) — suppressed in a retired (read-only) group, and
-  // omitted when your share is 0 (nothing to settle).
-  const footer =
-    !readOnly && mine && !iPaid && mine.status === 'pending' && Number(mine.share_amount) > 0
-      ? `<button class="ge-settle-btn" data-settle="${mine.id}">Settle your share ${fmt(mine.share_amount)}</button>`
-      : '';
-  const editBtn = !readOnly && iPaid ? `<button class="icon-btn gedit" data-gid="${e.id}" title="Edit" aria-label="Edit">${icon.edit({ size: 17 })}</button>` : '';
-  const delBtn = !readOnly && iPaid && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
-  // Line 1: note/title. Line 2: "<Person> paid <amount>". Line 3: date · time.
+  const me = state.user?.id;
+  const mine = splitsFor(e.id).find((s) => s.debtor_id === me);
+  const iPaid = e.payer_id === me;
+  const readOnly = !!g.retired; // retired group: no settle / edit / delete
+  const owes = mine && !iPaid && Number(mine.share_amount) > 0;
+  const pendingOthers = iPaid ? splitsFor(e.id).filter((s) => s.debtor_id !== me && s.status === 'pending').length : 0;
+  // Row tone = what you have to do: red you owe · amber waiting on others · none when nothing is pending.
+  let dot = '';
+  if (owes) dot = mine.status === 'pending' ? 'owe' : '';
+  else if (iPaid && splitsFor(e.id).some((s) => s.debtor_id !== me)) dot = pendingOthers > 0 ? 'wait' : '';
   const who = iPaid ? 'You' : memberName(g, e.payer_id);
   const ems = e.created_at ? new Date(e.created_at).getTime() : null;
   const when = format12(effectiveTime(e.spent_at, Number.isNaN(ems) ? null : ems)); // time only — the day header has the date
-  // Payment method: payer sees how they paid (e.pay); a debtor sees only
-  // their own settlement method (mine.pay), never the payer's.
+  // Payer sees how they paid; a debtor sees only their own settlement method.
   const payMethod = iPaid ? e.pay : mine && mine.pay;
-  // Every row is tappable to open its detail popup.
-  const rowClass = iPaid ? 'txn ge-row ge-paid ge-open' : mine && mine.status === 'pending' ? 'txn ge-row ge-owe ge-open' : 'txn ge-row ge-open';
-  return `<div class="${rowClass}" data-exp-id="${e.id}" data-detail="${e.id}" role="button" tabindex="0" title="View details">
-    <div class="ge-main">
-      ${memberAvatar(g, e.payer_id, 'ge-avatar')}
-      <div class="txn-info">
-        <div class="txn-desc">${e.description || 'Expense'}</div>
-        <div class="txn-meta ge-payer">${who} paid${payBadge(payMethod)}</div>
-        ${status ? `<div class="ge-status">${status}</div>` : ''}
-      </div>
-      <div class="ge-actions"><div class="ge-amt">${fmt(e.amount)}</div>${when ? `<div class="txn-tm">${when}</div>` : ''}<div class="ge-btns">${editBtn}${delBtn}</div></div>
+  const cat = catByName(e.category);
+  const show = rowShow();
+  const sub = [show.who ? `${who} paid` : '', show.cat ? cat.n : '', show.pay && payMethod ? payMethod : ''].filter(Boolean).join(' · ');
+
+  const editBtn = !readOnly && iPaid ? `<button class="icon-btn gedit" data-gid="${e.id}" title="Edit" aria-label="Edit">${icon.edit({ size: 17 })}</button>` : '';
+  const delBtn = !readOnly && iPaid && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
+  // The green ✓ lives in the swipe tray (swipe the row either way) — same as the main page.
+  const canSettle = !readOnly && owes && mine.status === 'pending';
+  const traySettle = canSettle ? `<button class="icon-btn settle" data-settle="${mine.id}" title="Mark my share done" aria-label="Settle">${icon.check({ size: 17 })}</button>` : '';
+  const settleBtn = !readOnly && owes && mine.status === 'pending' ? `<button class="ge-settle-btn" data-settle="${mine.id}">Settle your share ${fmt(mine.share_amount)}</button>` : '';
+
+  // ---- expanded details: who paid, and who owes them what ----
+  const others = splitsFor(e.id).filter((sp) => sp.debtor_id !== e.payer_id && (iPaid || sp.debtor_id === me));
+  const people = morePeople({
+    av: (uid) => memberAvatar(g, uid, 'more-av'),
+    payer: { id: e.payer_id, name: iPaid ? 'You' : who },
+    total: e.amount,
+    shares: others.map((sp) => ({
+      uid: sp.debtor_id,
+      name: sp.debtor_id === me ? 'You' : memberName(g, sp.debtor_id),
+      amt: sp.share_amount,
+      done: sp.status === 'done',
+      you: sp.debtor_id === me,
+      sub: sp.debtor_id === me ? 'you owe' : iPaid ? 'owes you' : 'owes',
+    })),
+  });
+  const acts = editBtn || delBtn ? `<div class="more-acts">${editBtn ? `<button class="more-btn gedit" data-gid="${e.id}" aria-label="Edit" title="Edit">${icon.edit({ size: 18 })}</button>` : ''}${delBtn ? `<button class="more-btn danger gdel" data-gid="${e.id}" aria-label="Delete" title="Delete">${icon.trash({ size: 18 })}</button>` : ''}</div>` : '';
+
+  const tag = roleTag(owes ? (mine.status === 'pending' ? 'owe' : 'settled') : iPaid && splitsFor(e.id).some((sp) => sp.debtor_id !== me) ? 'paid' : '');
+  const rowClass = `txn ge-row expandable${iPaid ? ' ge-paid' : owes && mine.status === 'pending' ? ' ge-owe' : ''}${dot ? ' tone-' + dot : ''}`;
+  return `<div class="${rowClass}" data-exp-id="${e.id}" role="button" tabindex="0" aria-expanded="false">
+    ${memberAvatar(g, e.payer_id, 'ge-avatar')}
+    <div class="txn-info">
+      <div class="txn-desc">${esc(e.description || 'Expense')}</div>
+      ${sub ? `<div class="txn-meta">${esc(sub)}</div>` : ''}
     </div>
-    ${footer}
+    <div class="txn-right"><div class="txn-amt ge-amt">${fmt(e.amount)}</div><div class="txn-tm">${tag}${when || ''}</div></div>
+    <div class="ge-btns">${traySettle}${editBtn}${delBtn}</div>
+    <div class="txn-more"><div class="txn-more-in">${moreTop(`${cat.e} ${esc(cat.n)}`, payMethod ? esc(payMethod) : '')}${people}${settleBtn}${acts}</div></div>
   </div>`;
 }
 
@@ -651,6 +577,7 @@ function renderGroupDetail() {
       }
       seen[e.spent_on].push(e);
     });
+    const wasOpen = openKeys($('groupExpenseList'));
     $('groupExpenseList').innerHTML = byDate
       .map((grp) => {
         const isCollapsed = groupCollapsed.has(grp.date);
@@ -678,6 +605,7 @@ function renderGroupDetail() {
         </div>`;
       })
       .join('');
+    restoreOpen($('groupExpenseList'), wasOpen);
     enhanceSwipe($('groupExpenseList'));
   }
 
@@ -695,6 +623,7 @@ function renderGroupDetail() {
         grp.querySelector('.chevron').classList.add('open');
       }
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toggleRow(target, true); // arrived from the home list: open its details
       target.classList.add('ge-flash');
       setTimeout(() => target.classList.remove('ge-flash'), 1600);
     }
@@ -1466,7 +1395,7 @@ async function handleSettingsAction(act) {
       break;
     }
     case 'delete': {
-      if (!(await confirmModal(`Delete the group "${g.name}"? This permanently removes it and all its expenses for everyone. This cannot be undone.`, { title: 'Delete group', confirmLabel: 'Delete group', danger: true }))) return;
+      if (!(await confirmModal(`"${g.name}" and all its expenses will be removed for everyone. This cannot be undone.`, { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
       const ok = await deleteGroup(g.id);
       if (ok) {
         state.openGroupId = null;
@@ -1749,24 +1678,23 @@ export function initGroupsView() {
     const name = g ? memberName(g, payeeId) : 'this person';
     // Amount you owe them (net, or re-routed under simplify) — for the UPI pre-fill.
     const owe = owedByUserInGroup(state.openGroupId).byPayer.find((o) => o.payerId === payeeId);
-    if (owe && g) await offerUpiPay(g, payeeId, owe.amount, `Settle ${g.name}`);
-    if (g && g.simplifyDebts) {
+    const simplified = g && g.simplifyDebts;
+    const { confirmed, pay } = await askSettle(g, payeeId, owe ? owe.amount : 0, {
+      note: `Settle ${g ? g.name : ''}`.trim(),
+      hint: simplified ? `Clears all your debts in “${g.name}”.` : `Clears everything between you and ${name}.`,
+    });
+    if (!confirmed) return;
+    if (simplified) {
       // Simplified view: the payee is a re-routed creditor. Paying them clears your
       // real underlying debts (net → 0), so this settles your whole position here.
-      if (!(await confirmModal(`Pay ${name} ${fmt(owe ? owe.amount : 0)}? With simplify on, this settles all your debts in "${g.name}".`, { title: 'Settle up', confirmLabel: 'Continue' }))) return;
-      const { confirmed, pay } = await pickSettlePayment();
-      if (!confirmed) return;
       await settleAllMyDebts(state.openGroupId, payeeId, owe ? owe.amount : 0, pay);
-      renderGroupDetail();
-      return;
+    } else {
+      await settleUpWithMember(state.openGroupId, payeeId, pay);
     }
-    if (!(await confirmModal(`Settle up with ${name}? This clears everything between you two — what you owe them and what they owe you.`, { title: 'Settle up', confirmLabel: 'Continue' }))) return;
-    const { confirmed, pay } = await pickSettlePayment();
-    if (!confirmed) return;
-    await settleUpWithMember(state.openGroupId, payeeId, pay);
     renderGroupDetail();
   });
 
+  bindRowKeys($('groupExpenseList'));
   $('groupExpenseList').addEventListener('click', async (e) => {
     const editBtn = e.target.closest('.gedit');
     if (editBtn) {
@@ -1780,7 +1708,7 @@ export function initGroupsView() {
         toastError('This expense already has a settled share, so it can no longer be deleted.');
         return;
       }
-      if (!(await confirmModal('Delete this group expense for everyone? This cannot be undone.', { title: 'Delete expense', confirmLabel: 'Delete', danger: true }))) return;
+      if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
       await deleteGroupExpense(gid);
       renderGroupDetail();
       return;
@@ -1809,27 +1737,9 @@ export function initGroupsView() {
       }
       return;
     }
-    // Fall through: tapping the row (anywhere else) opens the detail popup.
+    // Fall through: tapping the row (anywhere else) expands / collapses its details in place.
     // Checked last so the action buttons above win.
-    const detail = e.target.closest('[data-detail]');
-    if (detail) showExpenseDetail(detail.dataset.detail);
+    const row = e.target.closest('.expandable');
+    if (row && !e.target.closest('.txn-more')) toggleRow(row);
   });
-
-  // Detail modal: "Settle your share" button confirms, settles the current
-  // user's share, then closes the modal and re-renders.
-  $('expDetailAction').addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-settle]');
-    if (!btn) return;
-    if (await confirmAndSettleShare(btn.dataset.settle)) {
-      $('breakdownModal').classList.remove('open');
-      renderGroupDetail();
-    }
-  });
-
-  // Detail modal close.
-  $('breakdownClose').innerHTML = icon.close({ size: 20 });
-  $('breakdownClose').onclick = () => $('breakdownModal').classList.remove('open');
-  $('breakdownModal').onclick = (e) => {
-    if (e.target === $('breakdownModal')) $('breakdownModal').classList.remove('open');
-  };
 }

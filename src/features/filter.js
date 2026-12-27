@@ -8,6 +8,8 @@ import { catByName } from '../format.js';
 import { $ } from '../dom.js';
 import { icon } from '../icons.js';
 import { thumbMarkup } from '../views/groups.js';
+import { rowShow } from '../views/rowMore.js';
+import { persistPrefs } from '../storage.js';
 
 let draft = null; // working copy while the sheet is open
 let applyCb = null; // re-render callback supplied by the opener
@@ -53,6 +55,9 @@ function renderSheet() {
   // Category chips (multi-select).
   $('fltCats').innerHTML = state.CATS.map((c) => `<div class="chip${draft.cats.includes(c.n) ? ' on' : ''}" data-cat="${c.n}">${c.e} ${c.n}</div>`).join('');
 
+  // Which extras sit under each row's description.
+  $('fltShow').querySelectorAll('.pay-chip').forEach((c) => c.classList.toggle('on', !!draft.show[c.dataset.show]));
+
   // Payment chips (multi-select).
   $('fltPays').innerHTML = state.PAYS.map((p) => `<div class="pay-chip${draft.pays.includes(p.n) ? ' on' : ''}" data-pay="${p.n}">${p.e || '💰'} ${p.n}</div>`).join('');
 }
@@ -60,7 +65,7 @@ function renderSheet() {
 export function openFilterSheet(onApply) {
   applyCb = onApply;
   // Clone current filter into the draft so Cancel/close discards edits.
-  draft = { scope: state.filter.scope, cats: [...state.filter.cats], groupId: state.filter.groupId, pays: [...state.filter.pays] };
+  draft = { scope: state.filter.scope, cats: [...state.filter.cats], groupId: state.filter.groupId, pays: [...state.filter.pays], show: rowShow() };
   renderSheet();
   $('filterOverlay').classList.add('open');
 }
@@ -104,13 +109,24 @@ export function initFilter() {
     renderSheet();
   });
 
+  $('fltShow').addEventListener('click', (e) => {
+    const chip = e.target.closest('.pay-chip');
+    if (!chip || !draft) return;
+    draft.show[chip.dataset.show] = !draft.show[chip.dataset.show];
+    renderSheet();
+  });
+
   $('fltClear').onclick = () => {
-    draft = { scope: 'all', cats: [], groupId: null, pays: [] };
+    draft = { scope: 'all', cats: [], groupId: null, pays: [], show: draft.show };
     renderSheet();
   };
 
   $('fltApply').onclick = () => {
     if (draft) state.filter = { scope: draft.scope, cats: [...draft.cats], groupId: draft.groupId, pays: [...draft.pays], q: state.filter.q || '' };
+    if (draft) {
+      state.PREFS.rowShow = { ...draft.show };
+      persistPrefs();
+    }
     close();
     if (applyCb) applyCb();
   };

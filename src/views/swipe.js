@@ -50,7 +50,7 @@ export function closeSwipe(row = openRow, animate = true) {
   if (openRow === row) openRow = null;
 }
 
-const trayW = (row) => row.querySelector('.swipe-tray').offsetWidth + 8;
+const trayW = (row) => row.querySelector('.swipe-tray').offsetWidth;
 
 export function enhanceSwipe(container) {
   if (!container) return;
@@ -66,7 +66,7 @@ export function enhanceSwipe(container) {
   container.addEventListener('pointerdown', (e) => {
     swallowClick = false; // (a drag ends with no click, so the flag can be left over)
     const card = e.target.closest('.swipeable');
-    if (!card || e.target.closest('.swipe-act, .settle, .ge-settle-btn, a, input')) return;
+    if (!card || e.target.closest('.swipe-act, .settle, .ge-settle-btn, .txn-more, a, input')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const row = card.parentElement;
     if (openRow && openRow !== row) closeSwipe();
