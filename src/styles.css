@@ -1000,18 +1000,10 @@ html{overscroll-behavior-y:none}
 /* Your total-in-group card (headline figure at the top of group detail) */
 
 /* "You owe" summary card in group detail */
-.owe-card{background:linear-gradient(135deg,#fff 0%,#fff8f3 100%);border:1px solid #f4dccb;border-radius:var(--radius);padding:14px 16px;margin:12px 0 4px;box-shadow:var(--sh-md)}.owe-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:var(--warn);margin-bottom:8px}
-.owe-total{font-size:17px;font-weight:800}
-.owe-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #f6e8dd}
-.owe-name{flex:1;font-size:14px;font-weight:500;color:var(--ink)}
-.owe-amt{font-size:14px;font-weight:700;color:var(--warn)}
 .owe-settle{border:none;background:var(--grad-accent);color:#fff;font-size:12px;font-weight:700;padding:7px 14px;border-radius:var(--radius-pill);cursor:pointer;box-shadow:0 2px 8px rgba(30,58,95,.25);transition:transform .1s}
 .owe-settle:active{transform:scale(.95)}
 
 /* "Owed to you" card (money coming to you) — green accent vs the orange "you owe" */
-.owe-card.owed-to-card{background:linear-gradient(135deg,#fff 0%,#f2fbf5 100%);border-color:#cfe9d8}
-.owe-head.owed-to-head{color:var(--pos)}
-.owe-amt.owed-to{color:var(--pos)}
 
 /* Group expense rows: distinguish what you paid vs what you owe */
 .ge-paid{border-left:4px solid var(--pos);background:linear-gradient(135deg,#fff 0%,#f4fbf6 100%)}
@@ -1623,3 +1615,21 @@ html:has(#groups.active.chat-active){overflow:hidden}
 @media (prefers-reduced-motion:reduce){.ss-label{animation:none;-webkit-text-fill-color:var(--pos);background:none}.ss-slide *{transition:none!important}}
 #ssCancel{width:auto!important;align-self:center;padding:8px 18px!important;border:0;background:transparent;box-shadow:none;font-size:13px!important;font-weight:600;color:var(--ink-mute)}
 #ssCancel:hover{color:var(--ink);border:0}
+
+/* ===== Balances: "You owe" / "Owed to you" — tinted summary cards (a big total, people as white pills),
+   deliberately unlike the flat white expense rows below. Red = you owe · green = owed to you. ===== */
+.bal-card{--tone:var(--neg);--tint:#fdf0ee;--tint-2:#fbe0db;margin:12px 0 4px;padding:16px 14px 14px;border-radius:24px;
+  background:linear-gradient(160deg,var(--tint) 0%,var(--tint-2) 100%)}
+.bal-card.owed{--tone:var(--pos);--tint:#eef8f1;--tint-2:#d9efe1}
+.bal-head{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:0 4px 12px}
+.bal-kicker{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--tone)}
+.bal-kicker b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--tone);color:#fff;font-size:13px;letter-spacing:0;line-height:1}
+.bal-kicker .simplified-tag{letter-spacing:.3px;background:rgba(255,255,255,.7)}
+.bal-total{font-size:34px;font-weight:800;letter-spacing:-1.2px;line-height:1.1;color:var(--tone);font-variant-numeric:tabular-nums}
+.bal-head small{font-size:12.5px;font-weight:500;color:var(--ink-soft)}
+.bal-row{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 6px;margin-top:8px;background:#fff;border-radius:var(--radius-pill);box-shadow:0 1px 3px rgba(23,26,43,.07)}
+.bal-av{width:36px;height:36px;font-size:14px;flex:none}
+.bal-name{flex:1;min-width:0;font-size:14.5px;font-weight:650;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bal-amt{font-size:15px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;padding-right:6px}
+.bal-card .owe-settle{height:36px;padding:0 18px;font-size:13px}
+.bal-card.owed .bal-amt{color:var(--pos);padding-right:12px}
