@@ -807,38 +807,26 @@ export async function settleUpWithMember(groupId, otherId, pay = null) {
   await loadCloudData();
 }
 
-// Settle my ENTIRE net-debtor position in a group (used by the simplified view,
-// where the "You owe" card shows one consolidated re-routed payment). Flips ALL of
-// my still-pending shares to 'done' so my net becomes 0 — reconciles regardless of
-// which member the payment was re-routed to. Records a `simplified` settlement row
-// to `payeeId` (the displayed re-routed creditor) for history + the UPI target.
-export async function settleAllMyDebts(groupId, payeeId, amount, pay = null) {
+// Settle ONE payment from the simplified view: I paid `payeeId` `amount`. The
+// simplified payee is often not the person on the underlying shares (re-routed), so
+// no share is flipped — instead a 'transfer' settlement row is written and counted
+// in the group nets (see groupNetsPaise), which moves both balances by exactly
+// `amount`. Each transfer in the view is therefore settled on its own.
+export async function settleSimplifiedTransfer(groupId, payeeId, amount) {
   if (!cloudEnabled() || !state.user) return;
   if (groupIsRetired(groupId)) {
     toastError('This group is retired — reactivate it to make changes.');
     return;
   }
+  if (!(amount > 0) || !payeeId) return;
   const uid = state.user.id;
-  const expInGroup = state.groupExpenses.filter((e) => e.group_id === groupId);
-  // Every expense someone else paid that I still owe a pending share on.
-  const notMine = new Set(expInGroup.filter((e) => e.payer_id !== uid).map((e) => e.id));
-  const myPending = state.mySplits.filter((s) => s.debtor_id === uid && s.status === 'pending' && notMine.has(s.expense_id));
-  if (myPending.length) {
-    const patch = { status: 'done', settled_at: new Date().toISOString() };
-    if (pay) patch.pay = pay;
-    const { error } = await supabase.from('expense_splits').update(patch).in('id', myPending.map((s) => s.id)).eq('debtor_id', uid);
-    if (error) {
-      toastError('Could not settle: ' + error.message);
-      return;
-    }
+  const row = { group_id: groupId, from_user: uid, to_user: payeeId, amount, kind: 'transfer', created_by: uid };
+  const { error } = await supabase.from('settlements').insert(row);
+  if (error) {
+    toastError('Could not settle: ' + error.message);
+    return;
   }
-  if (amount > 0 && payeeId) {
-    await supabase.from('settlements').insert({ group_id: groupId, from_user: uid, to_user: payeeId, amount, kind: 'simplified', created_by: uid });
-  }
-  if (myPending.length || (amount > 0 && payeeId)) {
-    // Simplified settle re-routes to a single creditor — notify just them.
-    notifyGroup('settle', groupId, `${meName()} settled ${fmt(amount)} in ${grpName(groupId)}`, payeeId ? { recipientIds: [payeeId] } : {});
-  }
+  notifyGroup('settle', groupId, `${meName()} paid you ${fmt(amount)} in ${grpName(groupId)}`, { recipientIds: [payeeId] });
   await loadCloudData();
 }
 

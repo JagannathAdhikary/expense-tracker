@@ -69,7 +69,8 @@ function simplifiedView(groupId) {
   const group = state.groups.find((g) => g.id === groupId);
   const exps = state.groupExpenses.filter((e) => e.group_id === groupId);
   const memberIds = (group.members || []).map((m) => m.id);
-  return simplifiedForUser(exps, state.mySplits, memberIds, uid);
+  const setts = state.settlements.filter((t) => t.group_id === groupId);
+  return simplifiedForUser(exps, state.mySplits, memberIds, uid, setts);
 }
 
 // What the current user owes within a group, netted per creditor.

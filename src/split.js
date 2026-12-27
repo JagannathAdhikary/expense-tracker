@@ -154,7 +154,8 @@ export function pendingOwedByUser(expenses, splits, userId) {
 // marks one share done; "Settle up" marks every pending share between the pair
 // done in both directions. A `settlements` row is written only as a HISTORY log of
 // a real payment and is deliberately NOT part of this calculation (doing so would
-// double-count against the already-'done' shares). All math is in integer paise.
+// double-count against the already-'done' shares). The one exception is kind
+// 'transfer' (a re-routed simplified payment, no shares flipped) — see groupNetsPaise. All math is in integer paise.
 // ---------------------------------------------------------------------------
 
 // Raw pending debt `debtor` owes `creditor`: sum of debtor's still-pending shares
@@ -200,9 +201,15 @@ export function netBetween(expenses, splits, U, M) {
  * < 0  => the member is a net creditor (is owed overall)
  * The values sum to 0 (paise-exact), since every pending share is one debtor's
  * debit and one payer's credit.
+ *
+ * `settlements` (optional): rows of kind 'transfer' are re-routed payments made
+ * from the simplified view (A paid B ₹x without touching any share). They are
+ * counted as balance adjustments: the payer owes ₹x less, the payee is owed ₹x
+ * less. Every other kind is history-only (its shares were flipped to 'done'), so
+ * it is ignored here — counting it would double-count.
  * Returns a Map<userId, paise>.
  */
-export function groupNetsPaise(expenses, splits, memberIds) {
+export function groupNetsPaise(expenses, splits, memberIds, settlements = []) {
   const nets = new Map(memberIds.map((id) => [id, 0]));
   // Sum each ordered pair once; add to debtor, subtract from creditor.
   for (let i = 0; i < memberIds.length; i++) {
@@ -214,6 +221,12 @@ export function groupNetsPaise(expenses, splits, memberIds) {
       nets.set(a, nets.get(a) + ab);
       nets.set(b, nets.get(b) - ab);
     }
+  }
+  for (const t of settlements) {
+    if (t.kind !== 'transfer' || !nets.has(t.from_user) || !nets.has(t.to_user)) continue;
+    const paise = toPaise(t.amount);
+    nets.set(t.from_user, nets.get(t.from_user) - paise);
+    nets.set(t.to_user, nets.get(t.to_user) + paise);
   }
   return nets;
 }
@@ -259,8 +272,8 @@ export function simplifyTransfers(nets) {
  *   owe:  [{ toId, amount }]   — people this user should pay
  *   owed: [{ fromId, amount }] — people who should pay this user
  */
-export function simplifiedForUser(expenses, splits, memberIds, userId) {
-  const transfers = simplifyTransfers(groupNetsPaise(expenses, splits, memberIds));
+export function simplifiedForUser(expenses, splits, memberIds, userId, settlements = []) {
+  const transfers = simplifyTransfers(groupNetsPaise(expenses, splits, memberIds, settlements));
   const owe = [];
   const owed = [];
   for (const t of transfers) {

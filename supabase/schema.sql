@@ -116,7 +116,7 @@ create table if not exists public.settlements (
   from_user  uuid not null references public.profiles(id) on delete cascade,
   to_user    uuid not null references public.profiles(id) on delete cascade,
   amount     numeric(12,2) not null check (amount > 0),
-  kind       text not null default 'manual' check (kind in ('manual','simplified')),
+  kind       text not null default 'manual' check (kind in ('manual','simplified','transfer')),
   created_by uuid not null references public.profiles(id) on delete cascade,
   created_at timestamptz not null default now()
 );
