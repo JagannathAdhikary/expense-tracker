@@ -25,7 +25,7 @@ import { confirmModal } from '../confirm.js';
 let pendingGroupIds = [];
 
 export function render() {
-  $('mlbl').textContent = MN[state.cur.getMonth()] + ' ' + state.cur.getFullYear();
+  $('mlbl').innerHTML = `<b>${state.cur.toLocaleString('en', { month: 'long' })}</b><i>${state.cur.getFullYear()}</i>`;
   const personal = filtered();
   const shared = sharedRowsForMonth(state.cur);
   // Sort by day (newest first), then by actual timestamp within the day so group
@@ -159,7 +159,8 @@ export function initHome() {
   $('analyticsIco').innerHTML = icon.chart({ size: 18 });
   $('analyticsCard').onclick = showAnalytics;
   // Filter button opens the filter sheet; onApply re-renders the list.
-  $('filterBtn').innerHTML = icon.filter({ size: 18 });
+  $('filterBtn').innerHTML = icon.sliders({ size: 18 });
+  $('searchIco').innerHTML = icon.search({ size: 17 });
   $('filterBtn').onclick = () => openFilterSheet(render);
   // Free-text search over the current month's list. Live-filters as you type;
   // scope is the month already on screen (the list is month-scoped).
@@ -200,7 +201,7 @@ export function initHome() {
         toastError('This expense already has a settled share, so it can no longer be deleted.');
         return;
       }
-      if (!(await confirmModal('Delete this group expense for everyone? This cannot be undone.', { title: 'Delete expense', confirmLabel: 'Delete', danger: true }))) return;
+      if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
       await deleteGroupExpense(gid);
       rerender();
     },

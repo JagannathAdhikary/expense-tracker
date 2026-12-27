@@ -1462,3 +1462,164 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .txn-tm{font-size:11px;font-weight:500;color:var(--ink-mute);white-space:nowrap;line-height:1.2}
 .ge-status{margin-top:5px}
 .ge-actions{justify-content:center}
+
+/* =====================================================================================
+   Sleek, flat controls & rows  (month header · underline search · list rows that expand)
+   ===================================================================================== */
+/* Month: no pill — a stacked month / year label between two quiet chevrons. */
+.mnav{background:none;box-shadow:none;border-radius:0;padding:0;gap:0}
+.mnav button{width:34px;height:34px;border-radius:50%;color:var(--ink-mute);transition:background .15s,color .15s,transform .15s}
+.mnav button:hover{background:var(--bg-2);color:var(--ink)}
+.mnav button:active{transform:scale(.88)}
+.mnav span{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;min-width:112px;text-align:center}
+.mnav span b{font-size:21px;font-weight:800;letter-spacing:-.5px;color:var(--ink)}
+.mnav span i{font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.24em;color:var(--ink-mute);margin-top:4px;padding-left:.24em}
+
+/* Search: a bare field with an underline that draws in on focus. */
+.txn-find{flex:1;min-width:0;position:relative;display:block}
+.txn-find-ico{position:absolute;left:2px;top:50%;transform:translateY(-50%);display:flex;color:var(--ink-mute);pointer-events:none;transition:color .2s}
+.txn-find::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.txn-find:focus-within::after{transform:scaleX(1)}
+.txn-find:focus-within .txn-find-ico{color:var(--accent)}
+#home .txn-search{width:100%;padding:10px 6px 10px 28px;border:0;border-bottom:1.5px solid var(--line);border-radius:0;background:transparent;box-shadow:none;font-size:15px}
+#home .txn-search:focus{box-shadow:none}
+#home .list-head .hdr-btn{width:40px;height:40px;border-radius:50%;background:transparent;border:1.5px solid var(--line);box-shadow:none}
+#home .list-head .hdr-btn.has-filter{border-color:var(--accent)}
+.field-hint{margin:6px 2px 0;font-size:12px;color:var(--ink-mute)}
+
+/* A day is one flat panel; rows are separated by hairlines instead of being separate cards. */
+.date-entries{gap:0;margin-top:2px;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(23,26,43,.05),0 2px 10px rgba(23,26,43,.04)}
+.date-entries > * + *{border-top:1px solid rgba(230,233,241,.9)}
+.date-entries .txn{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"ico info amt" "more more more";column-gap:12px;row-gap:0;align-items:center;
+  padding:.72rem .9rem;margin:0;border:0;border-left:0;border-radius:0;box-shadow:none;background:var(--surface);transform:none;transition:background .15s}
+.date-entries .txn:hover{box-shadow:none;background:#fafbfe}
+.date-entries .txn:active{transform:none;background:#f3f5fb}
+.date-entries .txn.ge-paid,.date-entries .txn.ge-owe{background:var(--surface);border-left:0}
+.date-entries .txn > .txn-ico,.date-entries .txn > .ge-avatar{grid-area:ico;width:42px;height:42px;border-radius:50%;font-size:20px}
+.date-entries .txn > .ge-avatar{font-size:16px}
+.date-entries .txn > .txn-info{grid-area:info;min-width:0}
+.date-entries .txn > .txn-right{grid-area:amt;justify-self:end;align-self:center;gap:2px}
+.date-entries .txn > .txn-actions,.date-entries .txn > .ge-btns{display:none}
+.date-entries .txn .txn-desc{font-size:15px;font-weight:600;display:flex;align-items:center;min-width:0}
+.date-entries .txn .txn-meta{margin-top:2px;font-size:12px;color:var(--ink-mute)}
+.date-entries .txn .txn-amt{font-size:15.5px;font-weight:700}
+.date-entries .txn.ge-owe .txn-amt,.date-entries .txn.tone-owe .txn-amt{color:var(--neg)}
+.date-entries .txn.expandable{cursor:pointer}
+
+/* Tap → the row grows downward to show its details (0fr → 1fr animates to the content's height). */
+.txn-more{grid-area:more;display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1)}
+.txn.expandable-open .txn-more{grid-template-rows:1fr}
+.txn-more-in{min-height:0;overflow:hidden;margin-left:54px;opacity:0;transition:opacity .2s ease}
+.txn.expandable-open .txn-more-in{opacity:1;transition:opacity .28s ease .08s}
+.txn-more-in::before,.txn-more-in::after{content:"";display:block;height:8px}
+/* Details as people, not a table: a muted summary line, then who paid and who owes them what. */
+.more-top{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;font-size:12.5px;font-weight:600;color:var(--ink-soft)}
+.more-top span + span::before{content:"·";margin:0 7px;color:var(--ink-mute);font-weight:400}
+.more-people{display:flex;flex-direction:column;margin:8px 0 2px}
+.more-p{position:relative;display:flex;align-items:center;gap:10px;padding:6px 0}
+.more-av{width:28px;height:28px;font-size:11px;flex:none}
+.more-pn{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13.5px;font-weight:650;color:var(--ink);line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more-pn small{font-size:11.5px;font-weight:500;color:var(--ink-mute);margin-top:1px}
+.more-pa{font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.more-ps{flex:none;min-width:54px;text-align:right;font-size:11.5px;font-weight:700}
+.more-ps.pending{color:#b7791f}
+.more-ps.owe{color:var(--neg)}
+.more-ps.done{color:var(--pos)}
+/* A thin rail joins the payer to the people who owe them. */
+.more-p + .more-p::before{content:"";position:absolute;left:13px;top:-6px;width:1.5px;height:12px;background:var(--line)}
+.more-acts{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
+.more-btn{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:var(--bg-2);color:var(--ink-soft);cursor:pointer;transition:background .15s,transform .12s,box-shadow .15s}
+.more-btn svg{display:block}
+.more-btn:active{transform:scale(.9)}
+.more-btn.edit,.more-btn.gedit{background:#e3ecf8;color:var(--accent)}
+.more-btn.edit:hover,.more-btn.gedit:hover{background:#d3e1f4}
+.more-btn.danger{background:#fde3df;color:var(--neg)}
+.more-btn.danger:hover{background:#fbd2cc}
+.more-btn.open:hover{background:var(--line)}
+.txn-more .ge-settle-btn{margin-top:10px;border-radius:var(--radius-pill);box-shadow:none}
+@media (prefers-reduced-motion:reduce){.txn-more,.txn-more-in{transition:none!important}}
+
+/* Swipe tray, flat: full-height blocks flush with the row's edge (no floating rounded buttons). */
+.date-entries .swipe-row{padding:0;margin:0;border-radius:0}
+.date-entries .swipe-tray{top:0;bottom:0;right:0;gap:0}
+.date-entries .swipe-row[data-dir="1"] .swipe-tray{right:auto;left:0}
+.date-entries .swipe-act,.date-entries .txn .row-btns .swipe-act{border-radius:0;width:62px}
+.date-entries .swipe-tray[data-n="3"] .swipe-act{flex:0 0 58px}
+.date-entries .txn.shared-txn{background:var(--surface);border:0;padding:.72rem .9rem}
+.date-entries .txn.shared-txn::before{display:none}
+
+/* "You paid" / "You owe" tag in the time line of every group-money row. */
+.who-tag{font-weight:800;font-size:13px;margin-right:5px}
+.who-tag.paid{color:var(--pos)}
+.who-tag.paid::before{content:"↗"}
+.who-tag.owe{color:var(--neg)}
+.who-tag.owe::before{content:"↙"}
+.who-tag.settled{color:var(--ink-mute);opacity:.8}
+.who-tag.settled::before{content:"↙"}
+.date-entries .txn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.date-entries .txn .txn-more{-webkit-user-select:text;user-select:text}
+.txn-more .more-btn[data-open-group]{color:var(--accent)}
+.date-entries .txn.ge-row{align-items:center}
+#groupExpenseList .date-entries .txn{align-items:center;gap:0 12px;padding:.72rem .9rem}
+
+/* Colour = what you have to do. Red edge: you owe · amber edge: waiting on someone · no edge: nothing pending. */
+.date-entries .txn.tone-owe{box-shadow:inset 3px 0 0 var(--neg)}
+.date-entries .txn.tone-wait{box-shadow:inset 3px 0 0 #e8a317}
+.who-tag.paid{color:var(--pos)}
+
+/* ===== Hold-to-delete confirm ===== */
+.modal.hold-confirm .modal-box{text-align:center;padding:1.5rem 1.4rem 1.2rem}
+.modal.hold-confirm .modal-box h3{font-size:18px;margin-bottom:.5rem}
+.modal.hold-confirm #confirmText{margin-bottom:1.1rem!important}
+.modal.hold-confirm .modal-actions{flex-direction:column;gap:6px;margin-top:0}
+.modal.hold-confirm #confirmYes{position:relative;overflow:hidden;width:100%;padding:15px;border-radius:var(--radius-pill);font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .15s}
+.modal.hold-confirm #confirmYes.holding{transform:scale(.985)}
+.modal.hold-confirm .hold-fill{position:absolute;inset:0;background:rgba(60,8,4,.38);transform:scaleX(var(--hold,0));transform-origin:left;pointer-events:none}
+.modal.hold-confirm .hold-lbl{position:relative}
+.modal.hold-confirm #confirmNo{order:2;flex:none;width:auto;align-self:center;padding:8px 18px;border:0;background:transparent;box-shadow:none;font-size:13px;font-weight:600;color:var(--ink-mute)}
+.modal.hold-confirm #confirmNo:hover{color:var(--ink);border:0}
+.modal.hold-confirm .hold-lbl{display:inline-flex;align-items:center;gap:8px}
+.modal.hold-confirm .hold-lbl svg{display:block;transition:transform .2s}
+.modal.hold-confirm #confirmYes.holding .hold-lbl svg{transform:scale(.85) translateY(1px)}
+
+/* ===== Settle popup: Pay now using UPI · Mark as settled · Cancel ===== */
+.settle-box{text-align:center;padding:1.5rem 1.4rem 1.2rem}
+.settle-box h3{font-size:18px;margin-bottom:.9rem}
+.ss-who{display:flex;flex-direction:column;align-items:center;gap:2px}
+.ss-av{display:flex;margin-bottom:6px}
+.ss-av:empty{display:none}
+.ss-av-img{width:54px;height:54px;font-size:21px;box-shadow:0 4px 14px rgba(23,26,43,.16)}
+.ss-name{font-size:15px;font-weight:700;color:var(--ink)}
+.ss-upi{font-size:12px;color:var(--ink-mute)}
+.ss-upi:empty{display:none}
+.ss-amt{margin:.6rem 0 .2rem;font-size:34px;font-weight:800;letter-spacing:-1px;color:var(--ink);font-variant-numeric:tabular-nums}
+.ss-hint{margin:0 0 1.1rem;min-height:1.2em;font-size:13px;line-height:1.45;color:var(--ink-soft)}
+.settle-box .modal-actions{flex-direction:column;gap:8px;margin-top:0}
+.settle-box .modal-actions button{width:100%;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:14px;border-radius:var(--radius-pill);font-size:15px}
+.settle-box .modal-actions svg{display:block;flex:none}
+/* Slide to settle: a soft-green track, a green knob that drags right; the fill follows it. */
+.ss-slide{--x:0px;--p:0;position:relative;height:56px;margin:0 0 10px;border-radius:var(--radius-pill);background:#e6f5ec;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+.ss-slide:focus-visible{box-shadow:0 0 0 2px var(--pos)}
+.ss-fill{position:absolute;left:0;top:0;bottom:0;width:calc(var(--x) + 56px);background:linear-gradient(135deg,#2a8a52 0%,#1a6b3a 100%);border-radius:inherit;pointer-events:none;opacity:calc(var(--p) * 30)}
+.ss-label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-left:40px;font-size:15px;font-weight:700;color:var(--pos);opacity:calc(1 - var(--p) * 1.5);pointer-events:none;
+  background:linear-gradient(90deg,var(--pos) 40%,#8fd0a9 50%,var(--pos) 60%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:ss-shine 2.6s linear infinite}
+@keyframes ss-shine{from{background-position:120% 0}to{background-position:-120% 0}}
+.ss-knob{position:absolute;left:4px;top:4px;width:48px;height:48px;border-radius:50%;background:#fff;color:var(--pos);display:flex;align-items:center;justify-content:center;transform:translateX(var(--x));box-shadow:0 2px 8px rgba(26,107,58,.35);cursor:grab;touch-action:none}
+.ss-knob:active{cursor:grabbing}
+.ss-slide.snap .ss-knob{transition:transform .32s cubic-bezier(.2,.8,.2,1)}
+.ss-slide.snap .ss-fill{transition:width .32s cubic-bezier(.2,.8,.2,1)}
+.ss-ok{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:800;color:#fff;opacity:0;transform:scale(.8);pointer-events:none}
+.ss-ok svg{display:block;stroke-dasharray:26;stroke-dashoffset:26}
+.ss-slide.done .ss-fill{width:100%;opacity:1;transition:width .3s ease}
+.ss-slide.done .ss-knob{opacity:0;transition:opacity .15s ease .15s,transform .32s cubic-bezier(.2,.8,.2,1)}
+.ss-slide.done .ss-ok{opacity:1;transform:none;transition:opacity .2s ease .2s,transform .45s cubic-bezier(.34,1.56,.64,1) .2s}
+.ss-slide.done .ss-ok svg{stroke-dashoffset:0;transition:stroke-dashoffset .4s ease .35s}
+.ss-slide.done{animation:ss-glow .9s ease .2s}
+@keyframes ss-glow{0%{box-shadow:0 0 0 0 rgba(42,138,82,.5)}100%{box-shadow:0 0 0 14px rgba(42,138,82,0)}}
+/* Back from the UPI app: the slider invites you to finish. */
+#settleSheet.back .ss-slide{animation:ss-nudge 1.4s ease-in-out 2}
+@keyframes ss-nudge{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
+#settleSheet.back #ssPay{background:var(--bg-2);color:var(--ink-soft);box-shadow:none}
+@media (prefers-reduced-motion:reduce){.ss-label{animation:none;-webkit-text-fill-color:var(--pos);background:none}.ss-slide *{transition:none!important}}
+#ssCancel{width:auto!important;align-self:center;padding:8px 18px!important;border:0;background:transparent;box-shadow:none;font-size:13px!important;font-weight:600;color:var(--ink-mute)}
+#ssCancel:hover{color:var(--ink);border:0}
