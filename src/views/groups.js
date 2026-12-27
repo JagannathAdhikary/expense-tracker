@@ -7,7 +7,7 @@ import { cloudEnabled } from '../supabase.js';
 import { fmt } from '../format.js';
 import { friendlyDate, catByName } from '../format.js';
 import { $ } from '../dom.js';
-import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, settleAllMyDebts, deleteGroup, setGroupRetired, setGroupSimplify, myFriends, addMemberToGroup, findUserByPhone, leaveGroup, groupDisplayName, directNameParts, loadMessages, sendMessage, retryMessage, discardMessage, joinChatPresence, leaveChatPresence, onMessage, onMessageStatus } from '../features/groups.js';
+import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, settleSimplifiedTransfer, deleteGroup, setGroupRetired, setGroupSimplify, myFriends, addMemberToGroup, findUserByPhone, leaveGroup, groupDisplayName, directNameParts, loadMessages, sendMessage, retryMessage, discardMessage, joinChatPresence, leaveChatPresence, onMessage, onMessageStatus } from '../features/groups.js';
 import { openEditGroup, showAddForGroup } from './addEdit.js';
 import { expenseHasPayment, owedByUserInGroup, owedToUserInGroup, totalShareInGroup } from '../cloudrows.js';
 import { toastError, toastSuccess } from '../toast.js';
@@ -1692,13 +1692,13 @@ export function initGroupsView() {
     const simplified = g && g.simplifyDebts;
     const { confirmed, pay } = await askSettle(g, payeeId, owe ? owe.amount : 0, {
       note: `Settle ${g ? g.name : ''}`.trim(),
-      hint: simplified ? `Clears all your debts in “${g.name}”.` : `Clears everything between you and ${name}.`,
+      hint: simplified ? `Records your payment to ${name}.` : `Clears everything between you and ${name}.`,
     });
     if (!confirmed) return;
     if (simplified) {
-      // Simplified view: the payee is a re-routed creditor. Paying them clears your
-      // real underlying debts (net → 0), so this settles your whole position here.
-      await settleAllMyDebts(state.openGroupId, payeeId, owe ? owe.amount : 0, pay);
+      // Simplified view: the payee is a re-routed creditor, so record just this
+      // one payment (shares untouched); other transfers stay open until paid.
+      await settleSimplifiedTransfer(state.openGroupId, payeeId, owe ? owe.amount : 0);
     } else {
       await settleUpWithMember(state.openGroupId, payeeId, pay);
     }

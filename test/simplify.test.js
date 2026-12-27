@@ -74,3 +74,60 @@ describe('simplifiedForUser — chain reduction', () => {
     expect(dView.owe.reduce((s, x) => s + x.amount, 0)).toBe(150);
   });
 });
+
+describe('simplified settle via transfer rows', () => {
+  // Kaurava Kunda regression: Ausaf is a net debtor who must pay two different
+  // re-routed creditors. Paying them must zero HIS net only and reconcile the rest.
+  const M = ['Ausaf', 'Bikram', 'Jaggu', 'Indrajit', 'Shivani', 'Arti'];
+  const exps = [
+    { id: 'e1', group_id: 'g', payer_id: 'Bikram' },
+    { id: 'e2', group_id: 'g', payer_id: 'Jaggu' },
+    { id: 'e3', group_id: 'g', payer_id: 'Shivani' },
+    { id: 'e4', group_id: 'g', payer_id: 'Arti' },
+    { id: 'e5', group_id: 'g', payer_id: 'Ausaf' },
+  ];
+  const splits = [
+    ...equalSplits('e1', 600, ['Ausaf', 'Bikram', 'Indrajit'], 'Bikram'),
+    ...equalSplits('e2', 900, ['Ausaf', 'Jaggu', 'Shivani'], 'Jaggu'),
+    ...equalSplits('e3', 1200, ['Ausaf', 'Shivani', 'Arti', 'Indrajit'], 'Shivani'),
+    ...equalSplits('e4', 800, ['Arti', 'Bikram', 'Jaggu', 'Indrajit'], 'Arti'),
+    ...equalSplits('e5', 300, ['Ausaf', 'Bikram', 'Jaggu'], 'Ausaf'),
+  ];
+  const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);
+
+  it('paying each simplified transfer zeroes the payer and keeps everyone else reconciled', () => {
+    const before = groupNetsPaise(exps, splits, M);
+    expect(sum(before)).toBe(0);
+    const { owe } = simplifiedForUser(exps, splits, M, 'Ausaf');
+    expect(owe.length).toBeGreaterThan(0);
+
+    const setts = owe.map((o) => ({ kind: 'transfer', from_user: 'Ausaf', to_user: o.toId, amount: o.amount }));
+    const after = groupNetsPaise(exps, splits, M, setts);
+    expect(after.get('Ausaf')).toBe(0);
+    expect(sum(after)).toBe(0);
+    // Payees were owed exactly the paid amount less; nobody else moved.
+    for (const id of M) {
+      const paid = (owe.find((o) => o.toId === id)?.amount ?? 0) * 100;
+      const expected = id === 'Ausaf' ? 0 : before.get(id) + paid;
+      expect(after.get(id)).toBe(Math.round(expected));
+    }
+    expect(simplifiedForUser(exps, splits, M, 'Ausaf', setts).owe).toEqual([]);
+  });
+
+  it('paying only one transfer leaves the other still owed', () => {
+    const { owe } = simplifiedForUser(exps, splits, M, 'Ausaf');
+    if (owe.length < 2) return;
+    const setts = [{ kind: 'transfer', from_user: 'Ausaf', to_user: owe[0].toId, amount: owe[0].amount }];
+    const left = simplifiedForUser(exps, splits, M, 'Ausaf', setts).owe;
+    const remaining = owe.slice(1).reduce((a, o) => a + o.amount, 0);
+    expect(Math.round(left.reduce((a, o) => a + o.amount, 0) * 100)).toBe(Math.round(remaining * 100));
+  });
+
+  it("ignores legacy 'manual' / 'simplified' history rows (their shares are already done)", () => {
+    const hist = [
+      { kind: 'simplified', from_user: 'Ausaf', to_user: 'Bikram', amount: 100 },
+      { kind: 'manual', from_user: 'Ausaf', to_user: 'Jaggu', amount: 50 },
+    ];
+    expect(groupNetsPaise(exps, splits, M, hist)).toEqual(groupNetsPaise(exps, splits, M));
+  });
+});
