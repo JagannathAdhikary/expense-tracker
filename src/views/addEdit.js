@@ -5,6 +5,7 @@ import { BUILTIN_PAYS } from '../constants.js';
 import { isoDay, initialCat, initialPay, fmt, friendlyDate } from '../format.js';
 import { persist } from '../storage.js';
 import { $ } from '../dom.js';
+import { setBusy } from '../motion.js';
 import { openCatModal } from '../features/categories.js';
 import { openPayModal } from '../features/payments.js';
 import { cloudEnabled } from '../supabase.js';
@@ -1031,12 +1032,12 @@ export function initAddEdit() {
   $('savebtn').onclick = async function () {
     const btn = $('savebtn');
     if (btn.disabled) return; // guard against double-submit
-    btn.disabled = true;
+    setBusy(btn, true);
     btn.textContent = 'Saving…';
     try {
       await doSave();
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
       renderSaveLabel();
     }
   };

@@ -11,6 +11,7 @@ import { icon } from '../icons.js';
 import { confirmModal } from '../confirm.js';
 import { enhanceSwipe } from './swipe.js';
 import { esc } from '../splitSearch.js';
+import { collapseOut } from '../motion.js';
 import { toggleRow, rowShow, bindRowKeys, bindLongPress, roleTag, morePeople, moreTop, openKeys, restoreOpen } from './rowMore.js';
 
 // Render a list of rows grouped by date into a container element.
@@ -33,7 +34,7 @@ export function renderDateGroups(rows, container) {
   });
   const wasOpen = openKeys(container);
   container.innerHTML = '';
-  groups.forEach((g) => {
+  groups.forEach((g, gi) => {
     const isCollapsed = collapsed.has(g.date);
     // Day total mirrors the month total: pending "you owe" rows (negative, not yet
     // settled) don't reduce what you actually spent that day — exclude them.
@@ -41,6 +42,7 @@ export function renderDateGroups(rows, container) {
     const grp = document.createElement('div');
     grp.className = 'date-group';
     grp.dataset.date = g.date;
+    grp.style.setProperty('--i', Math.min(gi, 8)); // entrance stagger order
 
     const show = rowShow();
     const entriesHtml = g.items
@@ -171,6 +173,7 @@ export function attachListHandler(container, { onEdit, rerender, onSettle, onEdi
     if (del) {
       if (!(await confirmModal('This entry will be removed.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
       const id = del.dataset.id;
+      await collapseOut(del.closest('.txn')); // fold the row away, then drop it from the data
       if (syncOn()) {
         // Soft-delete so the removal propagates to other devices via the cloud.
         const rec = state.recs.find((r) => r.id == id);
@@ -198,6 +201,7 @@ export function attachListHandler(container, { onEdit, rerender, onSettle, onEdi
       const date = grp.dataset.date;
       const entries = grp.querySelector('.date-entries');
       const chevron = grp.querySelector('.chevron');
+      entries.classList.add('anim'); // animate this user-driven fold (not fresh renders)
       if (collapsed.has(date)) {
         collapsed.delete(date);
         entries.classList.remove('collapsed');

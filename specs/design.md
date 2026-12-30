@@ -75,7 +75,7 @@ Personal data is local; cloud/group data lives in Postgres (canonical schema in
 | **group_members** | Membership | PK `(group_id, user_id)`, `role` (owner/member) |
 | **group_expenses** | A shared expense | `id`, `group_id`, `payer_id`, `amount`, `description`, `category`, `pay`, `spent_on`, `split_mode` |
 | **expense_splits** | One debtor's share of an expense | `id`, `expense_id`, `debtor_id`, `share_amount`, `status` (pending/done), per-user `cat`/`pay`/`note`; unique `(expense_id, debtor_id)` |
-| **settlements** | A real repayment (debts are **not** stored) | `id`, `group_id`, `from_user`, `to_user`, `amount`, `kind` (manual/simplified) |
+| **settlements** | A real repayment (debts are **not** stored) | `id`, `group_id`, `from_user`, `to_user`, `amount`, `kind` (manual/simplified/transfer — only `transfer` rows count in group nets) |
 | **group_messages** | Chat (immutable v1) | `id`, `group_id`, `sender_id`, `body` (1–2000), `created_at` |
 | **personal_expenses** | Optional cloud mirror for sync | PK `(user_id, id)`, `amt`, `cat`, `pay`, `descr`, `spent_on`, `deleted` (tombstone), `updated_at` (LWW) |
 | **push_subscriptions** | Web Push endpoints | `id`, `user_id`, `endpoint` (unique), `p256dh`, `auth` |
@@ -162,7 +162,7 @@ never calls `notify-broadcast` and never holds a service-role key.**
 - `src/sw.js`: Workbox `precacheAndRoute(self.__WB_MANIFEST)`, `skipWaiting` +
   `clients.claim`, and Web Push `push` / `notificationclick` handlers that deep-link into
   the right screen (`?join`, `?group`, `?exp`, `?whatsnew`).
-- Manifest: standalone, portrait, theme `#1E3A5F`, 192/512 + maskable icons.
+- Manifest: standalone, portrait, theme `#33388A` (the "Iris & Porcelain" accent — palette tokens live at the top of `src/styles.css`), 192/512 + maskable icons.
 - Base path `/expense-tracker/`; `__APP_VERSION__` injected from `package.json`.
 
 ## 7. Testing strategy

@@ -22,21 +22,21 @@ import { APP_VERSION } from '../version.js';
 const WHATS_NEW = [
   {
     icon: 'send',
-    hue: '#2E5A8F',
+    hue: 'var(--accent-2)',
     title: 'Group chat',
     note: 'Nudge your friends to add that expense, argue over who pays for pizza, or just say hi — all right here, no jumping to another app.',
     cta: 'Open a group → Chat tab',
   },
   {
     icon: 'share',
-    hue: '#1a6b3a',
+    hue: 'var(--pos)',
     title: 'Import & export CSV',
     note: 'Got months of expenses in a spreadsheet? Pull them in with one file. Need your data elsewhere? Take it all with you as a CSV.',
     cta: 'Menu → Import & export expenses (CSV)',
   },
   {
     icon: 'bell',
-    hue: '#a04000',
+    hue: 'var(--warn)',
     title: 'Turn on notifications',
     note: 'Never miss a new message or a split heading your way — we’ll tap you on the shoulder even when the app is closed.',
     cta: 'Menu → Notifications → Group notifications',

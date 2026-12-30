@@ -6,6 +6,7 @@ import { supabase, cloudEnabled } from '../supabase.js';
 import { state } from '../state.js';
 import { $ } from '../dom.js';
 import { icon } from '../icons.js';
+import { toastError } from '../toast.js';
 
 // Listeners invoked whenever auth state changes (sign in / out / session restore).
 const authListeners = [];
@@ -86,9 +87,25 @@ function showRestoring(on) {
   if (el) el.classList.toggle('show', on);
 }
 
+// A failed OAuth round-trip comes back as ?error=…&error_description=… (or in the #hash).
+// Tell the user, and strip those params so a reload doesn't repeat the message.
+function consumeAuthError() {
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+  const desc = url.searchParams.get('error_description') || hash.get('error_description');
+  const code = url.searchParams.get('error_code') || hash.get('error_code') || url.searchParams.get('error') || hash.get('error');
+  if (!desc && !code) return;
+  ['error', 'error_code', 'error_description'].forEach((k) => url.searchParams.delete(k));
+  if (hash.has('error') || hash.has('error_description')) url.hash = '';
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  const expired = code === 'bad_oauth_state' || /state/i.test(desc || '');
+  toastError(expired ? 'Sign-in timed out. Please tap Login and try again.' : `Sign-in didn’t complete: ${desc || code}`);
+}
+
 export function initAuth() {
   renderAuthUI(); // initial paint (logged-out / not-configured)
   if (!cloudEnabled()) return;
+  consumeAuthError();
 
   // Restore any existing session and react to future changes. Show a brief
   // top-strip indicator while getSession() resolves the stored token, so the

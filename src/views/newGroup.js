@@ -3,6 +3,7 @@
 // mobile number via the RPC). Create -> createGroup -> open the new group.
 
 import { $ } from '../dom.js';
+import { setBusy } from '../motion.js';
 import { icon } from '../icons.js';
 import { navTo, navBack, setUrlParam } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
@@ -150,7 +151,7 @@ export function initNewGroup() {
       return;
     }
     const btn = $('ngCreateBtn');
-    btn.disabled = true;
+    setBusy(btn, true);
     btn.textContent = 'Creating…';
     try {
       // Create first (need a group id for the photo path), then upload + attach.
@@ -168,7 +169,7 @@ export function initNewGroup() {
     } catch (err) {
       toastError('Could not create the group.');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
       btn.textContent = 'Create group';
     }
   };
