@@ -6,6 +6,7 @@
 import { supabase, cloudEnabled } from '../supabase.js';
 import { state } from '../state.js';
 import { $ } from '../dom.js';
+import { withBusy } from '../motion.js';
 import { toastError, toastSuccess } from '../toast.js';
 import { isValidUpi, normalizeUpi, dedupeUpis, withPrimary } from '../upi.js';
 import { isValidPhone, formatPhone } from '../phone.js';
@@ -231,7 +232,7 @@ export function initProfile() {
     refreshUpiButton();
     document.dispatchEvent(new CustomEvent('profile-updated'));
   };
-  $('profUpiAdd').onclick = doAddUpi;
+  $('profUpiAdd').onclick = () => withBusy($('profUpiAdd'), doAddUpi);
   $('profUpi').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -256,7 +257,8 @@ export function initProfile() {
   $('profSave').onclick = async () => {
     // VPAs are already persisted per-action; Save only writes name + phone. Pass the
     // current primary so saveMyProfile keeps the list intact.
-    const res = await saveMyProfile({ name: $('profName').value, phone: $('profPhone').value, upi: state.user?.upi || '' });
+    const res = await withBusy($('profSave'), () => saveMyProfile({ name: $('profName').value, phone: $('profPhone').value, upi: state.user?.upi || '' }));
+    if (!res) return; // a save was already in flight
     if (!res.ok) {
       showFieldErr('profNameErr', res.errors.name);
       showFieldErr('profPhoneErr', res.errors.phone);

@@ -206,8 +206,8 @@ function open(anchor, cfg, onPick, hideEl = anchor, side = 'left') {
   arc.setAttribute('height', Hh);
   arc.innerHTML =
     `<defs><linearGradient id="wheelArcGrad" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${py(-A)}" y2="${py(A)}">` +
-    `<stop offset="0" stop-color="#1E3A5F" stop-opacity="0"/><stop offset=".5" stop-color="#1E3A5F" stop-opacity=".42"/>` +
-    `<stop offset="1" stop-color="#1E3A5F" stop-opacity="0"/></linearGradient></defs>` +
+    `<stop offset="0" style="stop-color:var(--accent)" stop-opacity="0"/><stop offset=".5" style="stop-color:var(--accent)" stop-opacity=".42"/>` +
+    `<stop offset="1" style="stop-color:var(--accent)" stop-opacity="0"/></linearGradient></defs>` +
     `<path d="M ${px(-A)} ${py(-A)} A ${Rg} ${Rg} 0 0 ${side === 'left' ? 1 : 0} ${px(A)} ${py(A)}" fill="none" stroke="url(#wheelArcGrad)" stroke-width="2.5" stroke-linecap="round"/>`;
   const knob = document.createElement('div');
   knob.className = 'wheel-knob';
@@ -279,18 +279,46 @@ function close(cancel = false) {
 // Make the pill's window `win` (pill + faded neighbours) open the wheel; the arc is centred on the `side` screen edge ('left' | 'right') at the pill's height. `getConfig()` → { items:[{label, cls, attrs}], selected }.
 // `onPick(item, index)` runs when the wheel closes on a row.
 export function bindWheelPill(win, pill, getConfig, onPick, side = 'left') {
+  // Touch needs a short press-and-hold before a drag spins the wheel: a quick swipe over
+  // the pill is the user scrolling the form, so it scrolls the page instead (the window is
+  // touch-action:pan-y). Once the hold arms it, a touchmove preventDefault keeps the page
+  // still and the drag drives the wheel. A plain tap still opens it; mouse needs no hold.
+  const HOLD_MS = 220;
   let down = null;
   const launch = () => open(pill, getConfig(), onPick, win, side);
+  const disarm = () => {
+    if (down) clearTimeout(down.timer);
+    win.classList.remove('armed');
+  };
   win.addEventListener('pointerdown', (e) => {
     if (win.getAttribute('aria-disabled') === 'true') return;
-    down = { x: e.clientX, y: e.clientY, opened: false };
+    const touch = e.pointerType === 'touch';
+    down = { x: e.clientX, y: e.clientY, opened: false, armed: !touch, scrolling: false, timer: 0 };
+    if (touch) {
+      const d = down;
+      d.timer = setTimeout(() => {
+        if (down !== d || d.scrolling) return;
+        d.armed = true;
+        win.classList.add('armed'); // the pill lifts: "now drag to spin"
+        navigator.vibrate?.(8);
+      }, HOLD_MS);
+    }
   });
   win.addEventListener('pointermove', (e) => {
-    if (!down || down.opened) return;
+    if (!down || down.opened || down.scrolling) return;
     const dy = e.clientY - down.y;
     const dx = e.clientX - down.x;
+    if (!down.armed) {
+      // Moved before the hold finished → it's a page scroll; leave it to the browser.
+      if (Math.hypot(dx, dy) > 8) {
+        down.scrolling = true;
+        disarm();
+      }
+      return;
+    }
     if (Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) {
       down.opened = true;
+      disarm();
       launch();
       if (S) {
         S.fromDrag = true;
@@ -299,13 +327,19 @@ export function bindWheelPill(win, pill, getConfig, onPick, side = 'left') {
       }
     }
   });
+  // Block the page scroll only once the hold has armed the wheel (or it's already open).
+  win.addEventListener('touchmove', (e) => {
+    if (down && (down.armed || down.opened) && e.cancelable) e.preventDefault();
+  }, { passive: false });
   win.addEventListener('pointerup', (e) => {
     const d = down;
+    disarm();
     down = null;
-    if (!d || d.opened) return;
+    if (!d || d.opened || d.scrolling) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) launch();
   });
   win.addEventListener('pointercancel', () => {
+    disarm(); // the browser took the gesture over as a scroll
     down = null;
   });
   win.addEventListener('keydown', (e) => {

@@ -11,6 +11,7 @@ import { showEdit, openEditGroup, openEditMySplit } from './addEdit.js';
 import { showGroupDetail, confirmAndSettleShare } from './groups.js';
 import { sharedRowsForMonth, expenseHasPayment } from '../cloudrows.js';
 import { deleteGroupExpense } from '../features/groups.js';
+import { collapseOut } from '../motion.js';
 import { toastError } from '../toast.js';
 import { confirmModal } from '../confirm.js';
 import { navTo, navBack } from '../nav.js';
@@ -64,7 +65,8 @@ export function initCategory() {
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
-      await deleteGroupExpense(gid);
+      const row = $('cvlist').querySelector(`.txn[data-exp-id="${gid}"]`);
+      await Promise.all([deleteGroupExpense(gid), collapseOut(row)]);
       rerender();
     },
   });

@@ -8,6 +8,7 @@
 // show*() functions — nav.js only owns which screen is visible + the history.
 
 import { $ } from './dom.js';
+import { setNavDirection } from './motion.js';
 import { state } from './state.js';
 
 const SCREENS = ['home', 'catview', 'analytics', 'groups', 'add', 'newGroup', 'groupSettings'];
@@ -135,6 +136,7 @@ export function navTo(id, { replace = false, via } = {}) {
     top().id = id;
     if (via !== undefined) top().via = via;
   } else if (top().id !== id) stack.push({ id, via: via || null });
+  setNavDirection('fwd');
   activate(id);
 }
 
@@ -144,6 +146,7 @@ export function navTo(id, { replace = false, via } = {}) {
 export function navBack() {
   const left = stack.length > 1 ? stack.pop() : null;
   const to = top()?.id || 'home';
+  setNavDirection('back');
   activate(to, { restore: true });
   if (left?.via && onReturnVia) onReturnVia(left.via);
   return to;
@@ -155,6 +158,7 @@ export function navReset(id = 'home') {
   stack.length = 0;
   stack.push({ id, via: null });
   scrollByScreen[id] = 0;
+  setNavDirection('root');
   activate(id);
 }
 
@@ -170,5 +174,6 @@ export function navPrev() {
 export function preactivateGroups(via = null) {
   stack.length = 0;
   stack.push({ id: 'home', via: null }, { id: 'groups', via });
+  setNavDirection('root');
   activate('groups');
 }

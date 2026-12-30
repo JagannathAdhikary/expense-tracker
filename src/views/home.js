@@ -19,6 +19,7 @@ import { skelHomeList } from '../skeleton.js';
 import { toastError } from '../toast.js';
 import { spentTs } from '../spenttime.js';
 import { confirmModal } from '../confirm.js';
+import { countTo, collapseOut } from '../motion.js';
 
 // Distinct group ids behind the current "pending" count — set each render(), consumed
 // by the pending-stat tap (open the group directly, or a dropdown when there are several).
@@ -40,11 +41,14 @@ export function render() {
   const total = rows.filter((r) => !r.pending).reduce((s, r) => s + r.amt, 0);
   // Currency + paise shown smaller/softer than the rupees: <cur>₹</cur>1,719<dec>.00</dec>. The size
   // steps down with the length so big totals still fit the tile.
-  const [whole, paise] = fmt(total).split('.');
-  const cur = (whole.match(/^\D*/) || [''])[0];
-  const body = whole.slice(cur.length);
-  $('tot').dataset.len = whole.length <= 6 ? '1' : whole.length <= 7 ? '2' : whole.length <= 9 ? '3' : '4';
-  $('tot').innerHTML = `<span class="cur">${cur}</span>${body}${paise != null ? `<span class="dec">.${paise}</span>` : ''}`;
+  const totalHtml = (v) => {
+    const [whole, paise] = fmt(v).split('.');
+    const cur = (whole.match(/^\D*/) || [''])[0];
+    return `<span class="cur">${cur}</span>${whole.slice(cur.length)}${paise != null ? `<span class="dec">.${paise}</span>` : ''}`;
+  };
+  const wholeLen = fmt(total).split('.')[0].length;
+  $('tot').dataset.len = wholeLen <= 6 ? '1' : wholeLen <= 7 ? '2' : wholeLen <= 9 ? '3' : '4';
+  countTo($('tot'), 'home-total', total, totalHtml); // rolls from the last shown total to this one
   // Transactions box: when group rows are in view, show Settled | Pending instead
   // of a plain count. Unsettled = a share you owe, or one you paid others haven't.
   const sharedShown = rows.filter((r) => r.shared);
@@ -202,7 +206,8 @@ export function initHome() {
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
-      await deleteGroupExpense(gid);
+      const row = $('tlist').querySelector(`.txn[data-exp-id="${gid}"]`);
+      await Promise.all([deleteGroupExpense(gid), collapseOut(row)]);
       rerender();
     },
   });
@@ -239,7 +244,7 @@ function initMonthSwipe() {
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       const delta = dx > 0 ? -1 : 1;
       state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() + delta, 1);
-      document.dispatchEvent(new CustomEvent('month-change'));
+      document.dispatchEvent(new CustomEvent('month-change', { detail: { dir: delta > 0 ? 'next' : 'prev' } }));
     }
   }, { passive: true });
 }

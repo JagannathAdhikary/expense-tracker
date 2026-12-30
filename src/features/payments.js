@@ -40,7 +40,7 @@ export function renderPayManage() {
       const n = counts[p.n] || 0;
       const isDefault = state.PREFS.defaultPay === p.n;
       return `<div class="cat-manage-row${isDefault ? ' is-default' : ''}">
-      <div class="cm-ico" style="background:#eef1f6">${p.e || '💰'}</div>
+      <div class="cm-ico" style="background:var(--accent-bg)">${p.e || '💰'}</div>
       <div class="cm-main">
         <span class="cm-name">${p.n}</span>
         <span class="cm-count">${n} ${n === 1 ? 'entry' : 'entries'}</span>

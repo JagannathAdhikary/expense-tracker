@@ -68,11 +68,11 @@ export function initHeader() {
   $('mnext').innerHTML = icon.chevronRight({ size: 18 });
   $('mprev').onclick = () => {
     state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() - 1, 1);
-    document.dispatchEvent(new CustomEvent('month-change'));
+    document.dispatchEvent(new CustomEvent('month-change', { detail: { dir: 'prev' } }));
   };
   $('mnext').onclick = () => {
     state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() + 1, 1);
-    document.dispatchEvent(new CustomEvent('month-change'));
+    document.dispatchEvent(new CustomEvent('month-change', { detail: { dir: 'next' } }));
   };
   $('closeSheet').onclick = () => $('overlay').classList.remove('open');
   $('overlay').onclick = (e) => {

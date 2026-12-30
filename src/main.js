@@ -34,6 +34,7 @@ import { preactivateGroups, setUrlParam } from './nav.js';
 import { cloudEnabled } from './supabase.js';
 import { persistPrefs } from './storage.js';
 import { initWhatsNew, maybeShowWhatsNew, openWhatsNew } from './features/whatsnew.js';
+import { initMotion, playEnter } from './motion.js';
 
 // Deep-link join: capture ?join=CODE from the invite link, then strip it from the
 // URL so a refresh/re-login doesn't re-trigger. Handled after login + cloud load.
@@ -96,7 +97,8 @@ try {
 }
 
 // Month nav (dispatched from the header) refreshes the active list views.
-document.addEventListener('month-change', () => {
+document.addEventListener('month-change', (e) => {
+  playEnter(e.detail?.dir || 'rise'); // the new month's days slide in from the side you swiped
   render();
   if (state.filterCat) renderCategoryView();
   if ($('analytics').classList.contains('active')) renderAnalytics();
@@ -115,6 +117,7 @@ state.selCat = initialCat();
 state.selPay = initialPay();
 
 // Wire all screens and features.
+initMotion();
 initHeader();
 initHome();
 initCategory();
@@ -159,6 +162,7 @@ function endBoot() {
     setTimeout(() => {
       state.booting = false;
       renderHomeActions(); // skeleton avatar → real buttons
+      playEnter(); // real rows rise in where the shimmer placeholders were
       render();
       refreshGroupsView();
       // The list popover may have been opened mid-boot; re-evaluate its signed-in/out gate.

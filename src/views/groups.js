@@ -11,6 +11,7 @@ import { loadCloudData, markShareDone, deleteGroupExpense, settleUpWithMember, s
 import { openEditGroup, showAddForGroup } from './addEdit.js';
 import { expenseHasPayment, owedByUserInGroup, owedToUserInGroup, totalShareInGroup } from '../cloudrows.js';
 import { toastError, toastSuccess } from '../toast.js';
+import { countTo, collapseOut, playEnter, withBusy } from '../motion.js';
 import { icon } from '../icons.js';
 import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
@@ -444,9 +445,14 @@ function fitGroupTitle(name) {
 // very large totals so it always fits the card.
 function heroAmountHtml(v) {
   const s = fmt(v);
-  const m = s.match(/^(\D+)([\d,]+)(\.\d+)$/);
   const px = s.length <= 10 ? 40 : s.length <= 13 ? 34 : 28;
   $('groupHeroTotal').style.fontSize = `${px}px`;
+  return heroDigits(v);
+}
+// Just the figure markup (no sizing) — the count-up re-renders this every frame.
+function heroDigits(v) {
+  const s = fmt(v);
+  const m = s.match(/^(\D+)([\d,]+)(\.\d+)$/);
   return m ? `<span class="gh-cur">${m[1]}</span>${m[2]}<span class="gh-dec">${m[3]}</span>` : s;
 }
 
@@ -510,7 +516,9 @@ function renderGroupDetail() {
 
   // Your total share of this group (every split of yours, settled or not — your part of
   // what you spent plus everything you owe). Shown as the hero card's centerpiece.
-  $('groupHeroTotal').innerHTML = heroAmountHtml(totalShareInGroup(g.id));
+  const heroTotal = totalShareInGroup(g.id);
+  heroAmountHtml(heroTotal); // size the figure for its final width, then roll up to it
+  countTo($('groupHeroTotal'), `hero:${g.id}`, heroTotal, heroDigits);
 
   // "You owe" summary: per-creditor totals with a one-tap settle-all button.
   // A retired group shows the amounts but no Settle button (read-only).
@@ -530,14 +538,15 @@ function renderGroupDetail() {
       .join('');
     const n = owe.byPayer.length;
     $('groupOwe').innerHTML = `
-      <div class="bal-card owe">
+      <div class="bal-card owe" style="--i:0">
         <div class="bal-head">
           <span class="bal-kicker"><b aria-hidden="true">↙</b>You owe${g.simplifyDebts ? ' <span class="simplified-tag">simplified</span>' : ''}</span>
-          <span class="bal-total">${fmt(owe.total)}</span>
+          <span class="bal-total"></span>
           <small>to ${n} ${n === 1 ? 'person' : 'people'}</small>
         </div>
         ${rows}
       </div>`;
+    countTo($('groupOwe').querySelector('.bal-total'), `owe:${g.id}`, owe.total, fmt);
   } else {
     $('groupOwe').innerHTML = '';
   }
@@ -560,14 +569,15 @@ function renderGroupDetail() {
       .join('');
     const n = owedTo.byDebtor.length;
     $('groupOwedTo').innerHTML = `
-      <div class="bal-card owed">
+      <div class="bal-card owed" style="--i:1">
         <div class="bal-head">
           <span class="bal-kicker"><b aria-hidden="true">↗</b>Owed to you</span>
-          <span class="bal-total">${fmt(owedTo.total)}</span>
+          <span class="bal-total"></span>
           <small>from ${n} ${n === 1 ? 'person' : 'people'}</small>
         </div>
         ${rows}
       </div>`;
+    countTo($('groupOwedTo').querySelector('.bal-total'), `owed:${g.id}`, owedTo.total, fmt);
   } else {
     $('groupOwedTo').innerHTML = '';
   }
@@ -590,7 +600,7 @@ function renderGroupDetail() {
     });
     const wasOpen = openKeys($('groupExpenseList'));
     $('groupExpenseList').innerHTML = byDate
-      .map((grp) => {
+      .map((grp, gi) => {
         const isCollapsed = groupCollapsed.has(grp.date);
         // Day total = the current user's own share of that day's expenses, matching
         // the home list: a share you paid or already settled counts; a share you
@@ -603,7 +613,7 @@ function renderGroupDetail() {
           return s + Number(mine.share_amount);
         }, 0);
         const tiles = grp.items.map((e) => renderExpenseTile(e, g)).join('');
-        return `<div class="date-group" data-date="${grp.date}">
+        return `<div class="date-group" data-date="${grp.date}" style="--i:${Math.min(gi + 2, 8)}">
           <div class="date-header">
             <div class="date-header-left">
               <span class="chevron${isCollapsed ? '' : ' open'}">▼</span>
@@ -1224,6 +1234,7 @@ export function showGroupDetail(id, focusExpId = null, openChat = false, opts = 
   gdTab = 'expenses'; // default; applyGdTab flips to chat below when requested
   closeGroupsPopover();
   navTo('groups', { via: opts.via, replace: !!opts.replace });
+  playEnter(); // balance cards + day groups rise in, one after another
   renderGroupDetail();
   // Warm the chat on open: fetch the last page of messages in the background so
   // switching to the Chat tab shows them instantly. applyGdTab's once-guard picks
@@ -1516,7 +1527,8 @@ export function initGroupsView() {
   $('groupIconModal').onclick = (e) => {
     if (e.target === $('groupIconModal')) $('groupIconModal').classList.remove('open');
   };
-  $('giconSave').onclick = async () => {
+  $('giconSave').onclick = () => withBusy($('giconSave'), saveGroupIcon);
+  async function saveGroupIcon() {
     const g = state.groups.find((x) => x.id === state.openGroupId);
     const newName = $('gsettName').value.trim();
     if (!newName) {
@@ -1540,7 +1552,7 @@ export function initGroupsView() {
     }
     $('groupIconModal').classList.remove('open');
     renderGroupDetail();
-  };
+  }
 
   // Popover close + backdrop click.
   $('closeGroupsSheet').innerHTML = icon.close({ size: 20 });
@@ -1667,7 +1679,7 @@ export function initGroupsView() {
   $('memberResults').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-add]');
     if (!btn) return;
-    const ok = await addMemberToGroup(state.openGroupId, btn.dataset.add);
+    const ok = await withBusy(btn, () => addMemberToGroup(state.openGroupId, btn.dataset.add));
     if (ok) {
       renderGroupDetail();
       renderMemberResults(); // refresh so the added person drops out of results
@@ -1695,13 +1707,17 @@ export function initGroupsView() {
       hint: simplified ? `Records your payment to ${name}.` : `Clears everything between you and ${name}.`,
     });
     if (!confirmed) return;
-    if (simplified) {
-      // Simplified view: the payee is a re-routed creditor, so record just this
-      // one payment (shares untouched); other transfers stay open until paid.
-      await settleSimplifiedTransfer(state.openGroupId, payeeId, owe ? owe.amount : 0);
-    } else {
-      await settleUpWithMember(state.openGroupId, payeeId, pay);
-    }
+    // Fold the settled person's row away (or the whole card if they were the last)
+    // while the cloud write runs; the re-render below shows the new balances.
+    const row = btn.closest('.bal-row');
+    const card = row?.closest('.bal-card');
+    const leaving = card && card.querySelectorAll('.bal-row').length <= 1 ? card : row;
+    // Simplified view: the payee is a re-routed creditor, so record just this
+    // one payment (shares untouched); other transfers stay open until paid.
+    const work = simplified
+      ? settleSimplifiedTransfer(state.openGroupId, payeeId, owe ? owe.amount : 0)
+      : settleUpWithMember(state.openGroupId, payeeId, pay);
+    await Promise.all([work, collapseOut(leaving)]);
     renderGroupDetail();
   });
 
@@ -1720,7 +1736,7 @@ export function initGroupsView() {
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;
-      await deleteGroupExpense(gid);
+      await Promise.all([deleteGroupExpense(gid), collapseOut(delBtn.closest('.txn'))]);
       renderGroupDetail();
       return;
     }
@@ -1737,6 +1753,7 @@ export function initGroupsView() {
       const date = grp.dataset.date;
       const entries = grp.querySelector('.date-entries');
       const chevron = grp.querySelector('.chevron');
+      entries.classList.add('anim'); // animate this user-driven fold (not fresh renders)
       if (groupCollapsed.has(date)) {
         groupCollapsed.delete(date);
         entries.classList.remove('collapsed');
