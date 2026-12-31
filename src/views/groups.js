@@ -13,6 +13,7 @@ import { expenseHasPayment, owedByUserInGroup, owedToUserInGroup, totalShareInGr
 import { toastError, toastSuccess } from '../toast.js';
 import { countTo, collapseOut, playEnter, withBusy } from '../motion.js';
 import { canManageExpense, addedOnBehalf } from '../payer.js';
+import { simplifyOffBlocked, SIMPLIFY_LOCKED_MSG } from '../simplifyGuard.js';
 import { icon } from '../icons.js';
 import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
@@ -1317,10 +1318,14 @@ function renderGroupSettings() {
 
   // --- Advanced: group-wide "simplify debts" toggle. Minimizes the number of
   // repayments to settle the group; everyone sees the same simplified payments.
-  const simplifyRow = `<button class="gs-row gs-toggle-row" data-act="simplify">
+  // Locked on once payments were settled through it (they'd be lost from the
+  // regular view) — see simplifyGuard.js.
+  const simplifyLocked = simplifyOffBlocked(g, state.settlements);
+  const simplifySub = simplifyLocked ? 'Stays on — payments were settled through simplified debts' : 'Combine debts to reduce the number of repayments';
+  const simplifyRow = `<button class="gs-row gs-toggle-row${simplifyLocked ? ' is-locked' : ''}" data-act="simplify"${simplifyLocked ? ' aria-disabled="true"' : ''}>
       <span class="gs-ico">${icon.simplify({ size: 18 })}</span>
-      <span class="gs-label gs-label-stack"><span>Simplify group debts</span><span class="gs-sub">Combine debts to reduce the number of repayments</span></span>
-      <span class="switch${g.simplifyDebts ? ' on' : ''}" id="simplifySwitch"></span>
+      <span class="gs-label gs-label-stack"><span>Simplify group debts</span><span class="gs-sub">${simplifySub}</span></span>
+      <span class="switch${g.simplifyDebts ? ' on' : ''}${simplifyLocked ? ' locked' : ''}" id="simplifySwitch"></span>
     </button>`;
 
   $('gsBody').innerHTML = `
@@ -1388,6 +1393,10 @@ async function handleSettingsAction(act) {
       break;
     case 'simplify': {
       const target = !g.simplifyDebts;
+      if (!target && simplifyOffBlocked(g, state.settlements)) {
+        await confirmModal(SIMPLIFY_LOCKED_MSG, { title: 'Simplify stays on', confirmLabel: 'OK', alert: true });
+        break;
+      }
       // Optimistic: flip the switch immediately so it feels responsive, then persist.
       const sw = $('simplifySwitch');
       if (sw) sw.classList.toggle('on', target);

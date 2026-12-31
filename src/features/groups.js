@@ -7,6 +7,7 @@ import { state } from '../state.js';
 import { $ } from '../dom.js';
 import { toastError, toastSuccess, toastInfo } from '../toast.js';
 import { netBetween } from '../split.js';
+import { simplifyOffBlocked, isSimplifyLockedError, SIMPLIFY_LOCKED_MSG } from '../simplifyGuard.js';
 import { initialSplitRows, canManageExpense, loggedBy } from '../payer.js';
 import { fmt } from '../format.js';
 import { preloadImages } from '../imgutil.js';
@@ -725,9 +726,17 @@ const groupIsRetired = (groupId) => state.groups.some((g) => g.id === groupId &&
 // RLS allows members). Stored on the group so it's consistent for all.
 export async function setGroupSimplify(groupId, on) {
   if (!cloudEnabled() || !state.user) return false;
+  // Payments settled from the simplified view are only counted while Simplify is on
+  // (see simplifyGuard.js) — refuse to turn it off once any exist. The DB trigger
+  // guard_simplify_off enforces the same rule for older cached app builds.
+  const group = state.groups.find((g) => g.id === groupId);
+  if (!on && simplifyOffBlocked(group, state.settlements)) {
+    toastError(SIMPLIFY_LOCKED_MSG);
+    return false;
+  }
   const { error } = await supabase.from('groups').update({ simplify_debts: !!on }).eq('id', groupId);
   if (error) {
-    toastError('Could not update simplify setting: ' + error.message);
+    toastError(isSimplifyLockedError(error) ? SIMPLIFY_LOCKED_MSG : 'Could not update simplify setting: ' + error.message);
     return false;
   }
   await loadCloudData();
