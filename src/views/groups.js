@@ -12,6 +12,7 @@ import { openEditGroup, showAddForGroup } from './addEdit.js';
 import { expenseHasPayment, owedByUserInGroup, owedToUserInGroup, totalShareInGroup } from '../cloudrows.js';
 import { toastError, toastSuccess } from '../toast.js';
 import { countTo, collapseOut, playEnter, withBusy } from '../motion.js';
+import { canManageExpense, addedOnBehalf } from '../payer.js';
 import { icon } from '../icons.js';
 import { matchFriends } from '../friends.js';
 import { downscaleImage } from '../imgutil.js';
@@ -373,8 +374,9 @@ function renderExpenseTile(e, g) {
   const show = rowShow();
   const sub = [show.who ? `${who} paid` : '', show.cat ? cat.n : '', show.pay && payMethod ? payMethod : ''].filter(Boolean).join(' · ');
 
-  const editBtn = !readOnly && iPaid ? `<button class="icon-btn gedit" data-gid="${e.id}" title="Edit" aria-label="Edit">${icon.edit({ size: 17 })}</button>` : '';
-  const delBtn = !readOnly && iPaid && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
+  const manage = canManageExpense(e, me); // the payer or whoever logged it
+  const editBtn = !readOnly && manage ? `<button class="icon-btn gedit" data-gid="${e.id}" title="Edit" aria-label="Edit">${icon.edit({ size: 17 })}</button>` : '';
+  const delBtn = !readOnly && manage && !expenseHasPayment(e.id) ? `<button class="icon-btn gdel" data-gid="${e.id}" title="Delete" aria-label="Delete">${icon.trash({ size: 17 })}</button>` : '';
   // The green ✓ lives in the swipe tray (swipe the row either way) — same as the main page.
   const canSettle = !readOnly && owes && mine.status === 'pending';
   const traySettle = canSettle ? `<button class="icon-btn settle" data-settle="${mine.id}" title="Mark my share done" aria-label="Settle">${icon.check({ size: 17 })}</button>` : '';
@@ -385,6 +387,7 @@ function renderExpenseTile(e, g) {
   const people = morePeople({
     av: (uid) => memberAvatar(g, uid, 'more-av'),
     payer: { id: e.payer_id, name: iPaid ? 'You' : who },
+    addedBy: addedOnBehalf(e) ? (e.created_by === me ? 'You' : memberName(g, e.created_by)) : null,
     total: e.amount,
     shares: others.map((sp) => ({
       uid: sp.debtor_id,

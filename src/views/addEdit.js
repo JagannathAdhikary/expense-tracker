@@ -10,6 +10,7 @@ import { openCatModal } from '../features/categories.js';
 import { openPayModal } from '../features/payments.js';
 import { cloudEnabled } from '../supabase.js';
 import { computeSplits } from '../split.js';
+import { resolvePayer, loggedBy, canManageExpense } from '../payer.js';
 import { saveGroupExpense, editGroupExpense, updateMySplitMeta, updateGroupExpenseMeta, isGroupRetired, myFriends, findUserByPhone, findOrCreateDirectSplit } from '../features/groups.js';
 import { groupCoverBg } from './groups.js';
 import { matchFriends } from '../friends.js';
@@ -146,6 +147,33 @@ function activeSplitMembers() {
   return all.filter((m) => !ex.has(m.id));
 }
 
+// Who paid: the chosen member while they're still in the split, else the current user.
+function effectivePayer() {
+  return resolvePayer(state.splitPayer, splitMembers().map((m) => m.id), state.user?.id);
+}
+
+// "Paid by" — a row of the split's members; the selected one paid the bill. Defaults to you.
+// Locked (shown read-only) when editing an expense whose payer you may not change.
+function renderPaidBy() {
+  const el = $('splitPaidBy');
+  const members = splitMembers();
+  if (!members.length) {
+    el.innerHTML = '';
+    return;
+  }
+  const payer = effectivePayer();
+  const locked = !!state.payerLocked;
+  const me = state.user?.id;
+  const chip = (m) => {
+    const on = m.id === payer;
+    const name = m.id === me ? 'You' : String(m.name || 'Member').split(' ')[0];
+    return `<button type="button" class="paid-chip${on ? ' on' : ''}" data-payer="${m.id}" role="radio" aria-checked="${on}"${locked ? ' disabled' : ''}>${avatarDot(m)}<span>${esc(name)}</span></button>`;
+  };
+  // Locked: only the payer is shown — there's nothing to choose.
+  const list = locked ? members.filter((m) => m.id === payer) : members;
+  el.innerHTML = `<div class="paid-by-lbl">Paid by</div><div class="paid-by-row" role="radiogroup" aria-label="Paid by">${list.map(chip).join('')}</div>`;
+}
+
 let splitSearchSeq = 0;
 
 // The "Split with" control: static line when locked in a group, else a search box
@@ -188,6 +216,11 @@ function renderSplitSummary() {
     count: activeSplitMembers().length,
     total,
     mode: state.selSplitMode,
+    payerName: (() => {
+      const pid = effectivePayer();
+      if (!total || pid === state.user?.id) return null;
+      return String(splitMembers().find((m) => m.id === pid)?.name || 'Member').split(' ')[0];
+    })(),
   };
   const { title, meta } = splitParts(opts);
   $('splitSumText').textContent = title;
@@ -283,6 +316,7 @@ function pickGroup(id) {
   state.selGroup = id;
   state.splitFriends = new Map();
   state.splitWeights = {};
+  state.splitPayer = null;
   state.splitPanelOpen = false;
   $('splitSearch').value = '';
   renderGroupChips();
@@ -485,6 +519,7 @@ function renderSplitConfig() {
     return;
   }
   cfg.style.display = 'block';
+  renderPaidBy();
   document.querySelectorAll('#isplitmode .split-mode').forEach((c) => c.classList.toggle('on', c.dataset.mode === state.selSplitMode));
 
   const weights = $('splitWeights');
@@ -576,7 +611,7 @@ function renderSplitPreview() {
     return;
   }
   try {
-    const shares = computeSplits({ amount: amt, members, mode: state.selSplitMode, weights: state.splitWeights, payerId: state.user?.id });
+    const shares = computeSplits({ amount: amt, members, mode: state.selSplitMode, weights: state.splitWeights, payerId: effectivePayer() });
     const byId = Object.fromEntries(shares.map((s) => [s.userId, s.share]));
     el.textContent = memberObjs.map((m) => `${m.name.split(' ')[0]}: ${fmt(byId[m.id] || 0)}`).join('  ·  ');
     // Flag a mismatch live for amount / percent so it's obvious before saving.
@@ -612,6 +647,8 @@ export function showAdd() {
   state.splitWeights = {};
   state.splitExclude = new Set();
   state.splitAutoId = null;
+  state.splitPayer = null;
+  state.payerLocked = false;
   state.editGroupExpId = null;
   state.groupEditLocked = false;
   state.groupPickLocked = false;
@@ -675,6 +712,8 @@ export function showEdit(id) {
   state.splitWeights = {};
   state.splitExclude = new Set();
   state.splitAutoId = null;
+  state.splitPayer = null;
+  state.payerLocked = false;
   renderCatChips();
   renderPayChips();
   renderGroupChips();
@@ -693,8 +732,8 @@ export function showEdit(id) {
 export function openEditGroup(gid) {
   const exp = state.groupExpenses.find((e) => e.id === gid);
   if (!exp) return;
-  if (exp.payer_id !== state.user?.id) {
-    toastError('Only the person who paid can edit this expense.');
+  if (!canManageExpense(exp, state.user?.id)) {
+    toastError('Only the person who paid or added this expense can edit it.');
     return;
   }
   state.editId = null;
@@ -704,6 +743,9 @@ export function openEditGroup(gid) {
   // Lock the money-affecting fields when someone's already settled OR the group
   // is retired (read-only balances). Category / payment / note stay editable.
   state.groupEditLocked = expenseHasPayment(gid) || isGroupRetired(exp.group_id);
+  state.splitPayer = exp.payer_id;
+  // Only whoever logged it may hand it to another payer, and never once it's locked.
+  state.payerLocked = state.groupEditLocked || loggedBy(exp) !== state.user?.id;
   state.selCat = exp.category || initialCat();
   state.selPay = exp.pay || initialPay();
   state.selGroup = exp.group_id;
@@ -990,6 +1032,14 @@ export function initAddEdit() {
     renderGroupChips();
   });
 
+  // "Paid by" picker.
+  $('splitPaidBy').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-payer]');
+    if (!chip || state.payerLocked || chip.dataset.payer === effectivePayer()) return;
+    state.splitPayer = chip.dataset.payer;
+    renderSplitConfig(); // preview: the rounding remainder follows the payer
+  });
+
   // Split-mode selector.
   $('isplitmode').addEventListener('click', (e) => {
     if (state.groupEditLocked) return; // locked once a payment is made
@@ -1081,14 +1131,18 @@ export function initAddEdit() {
         }
         state.selGroup = gid;
       }
-      // Retired group + editing an existing expense: labels only (amount/split are
-      // frozen). Skip the split recompute entirely and update just the meta fields.
-      if (state.editGroupExpId && isGroupRetired(state.selGroup)) {
+      // Retired group, or someone has already settled: labels (and date) only — amount and
+      // split are frozen. Skip the split rebuild entirely: re-inserting the splits would
+      // reset already-settled shares back to pending.
+      if (state.editGroupExpId && (isGroupRetired(state.selGroup) || state.groupEditLocked)) {
+        const exp = state.groupExpenses.find((e) => e.id === state.editGroupExpId);
         const ok = await updateGroupExpenseMeta({
           expenseId: state.editGroupExpId,
           description: desc,
           category: state.selCat,
-          pay: state.selPay,
+          pay: exp && exp.payer_id === state.user?.id ? state.selPay : exp?.pay ?? null,
+          spentOn: isGroupRetired(state.selGroup) ? undefined : date,
+          spentAt: isGroupRetired(state.selGroup) ? undefined : time,
         });
         if (ok) {
           state.editGroupExpId = null;
@@ -1119,18 +1173,22 @@ export function initAddEdit() {
       }
       let shares;
       try {
-        shares = computeSplits({ amount: amt, members, mode: state.selSplitMode, weights: state.splitWeights, payerId: state.user?.id });
+        shares = computeSplits({ amount: amt, members, mode: state.selSplitMode, weights: state.splitWeights, payerId: effectivePayer() });
       } catch (err) {
         toastError('Check the split values: ' + err.message);
         return;
       }
+      const payerId = effectivePayer();
+      // The payment method is the payer's; when someone else paid we don't know theirs.
+      const pay = payerId === state.user?.id ? state.selPay : null;
       const ok = state.editGroupExpId
         ? await editGroupExpense({
             expenseId: state.editGroupExpId,
             amount: amt,
             description: desc,
             category: state.selCat,
-            pay: state.selPay,
+            pay,
+            payerId,
             spentOn: date,
             spentAt: time,
             splitMode: state.selSplitMode,
@@ -1141,7 +1199,8 @@ export function initAddEdit() {
             amount: amt,
             description: desc,
             category: state.selCat,
-            pay: state.selPay,
+            pay,
+            payerId,
             spentOn: date,
             spentAt: time,
             splitMode: state.selSplitMode,

@@ -1660,6 +1660,16 @@ html:has(#groups.active.chat-active){overflow:hidden}
 .bal-card .owe-settle{height:36px;padding:0 18px;font-size:13px}
 .bal-card.owed .bal-amt{color:var(--pos);padding-right:12px}
 
+/* "Paid by" picker in the split dialog: one chip per member, the payer highlighted. */
+.paid-by{margin-bottom:14px}
+.paid-by-lbl{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-mute);margin:0 2px 8px}
+.paid-by-row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px;-webkit-overflow-scrolling:touch}
+.paid-by-row::-webkit-scrollbar{display:none}
+.paid-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;padding:4px 13px 4px 4px;border-radius:var(--radius-pill);border:1.5px solid var(--line);background:var(--surface);color:var(--ink-soft);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background-color .18s var(--ease-out),border-color .18s,color .18s,box-shadow .18s}
+.paid-chip .member-row-av{width:26px;height:26px;font-size:11px}
+.paid-chip.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent);box-shadow:0 3px 10px rgba(var(--accent-rgb),.16)}
+.paid-chip:disabled{cursor:default;opacity:1}
+
 /* =====================================================================
    Motion system
    One vocabulary everywhere: things ENTER with --ease-out (quick, soft landing),
