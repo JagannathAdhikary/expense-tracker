@@ -75,7 +75,7 @@ Personal data is local; cloud/group data lives in Postgres (canonical schema in
 | **group_members** | Membership | PK `(group_id, user_id)`, `role` (owner/member) |
 | **group_expenses** | A shared expense | `id`, `group_id`, `payer_id`, `amount`, `description`, `category`, `pay`, `spent_on`, `split_mode` |
 | **expense_splits** | One debtor's share of an expense | `id`, `expense_id`, `debtor_id`, `share_amount`, `status` (pending/done), per-user `cat`/`pay`/`note`; unique `(expense_id, debtor_id)` |
-| **settlements** | A real repayment (debts are **not** stored) | `id`, `group_id`, `from_user`, `to_user`, `amount`, `kind` (manual/simplified/transfer — only `transfer` rows count in group nets) |
+| **settlements** | A real repayment (debts are **not** stored) | `id`, `group_id`, `from_user`, `to_user`, `amount`, `kind` (manual/simplified/transfer/transfer_closed — only `transfer` rows count in group nets) |
 | **group_messages** | Chat (immutable v1) | `id`, `group_id`, `sender_id`, `body` (1–2000), `created_at` |
 | **personal_expenses** | Optional cloud mirror for sync | PK `(user_id, id)`, `amt`, `cat`, `pay`, `descr`, `spent_on`, `deleted` (tombstone), `updated_at` (LWW) |
 | **push_subscriptions** | Web Push endpoints | `id`, `user_id`, `endpoint` (unique), `p256dh`, `auth` |
@@ -112,6 +112,12 @@ Supporting pure functions: `netForUser`, `pendingOwedByUser`, `netBetween(Paise)
 - **Simplification** (`simplifyTransfers`): given all members' net positions in a group,
   produce the minimal set of transfers (greedy max-creditor/max-debtor matching). Enabled
   per group via `simplify_debts`.
+- **Settling in a simplified group** happens only from the "You owe" card: each payment is
+  one `transfer` row (shares are not flipped), so per-expense settling is hidden there
+  (`simplifiedSettle.js`). A share reads as settled once its debtor owes nothing overall.
+  When every balance reaches exactly 0, `close_group_books` (server, re-checks) marks all
+  pending shares done and the transfers `transfer_closed`. While any `transfer` exists,
+  Simplify can't be switched off (`simplifyGuard.js` + `guard_simplify_off` trigger).
 
 ### UPI deep link (`upi.js`)
 `buildUpiLink` emits `upi://pay?pa=<vpa>&pn=<name>&cu=INR&am=<amount>&tn=<note>` after

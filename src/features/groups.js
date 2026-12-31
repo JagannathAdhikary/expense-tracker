@@ -8,6 +8,7 @@ import { $ } from '../dom.js';
 import { toastError, toastSuccess, toastInfo } from '../toast.js';
 import { netBetween } from '../split.js';
 import { simplifyOffBlocked, isSimplifyLockedError, SIMPLIFY_LOCKED_MSG } from '../simplifyGuard.js';
+import { booksClosable } from '../simplifiedSettle.js';
 import { initialSplitRows, canManageExpense, loggedBy } from '../payer.js';
 import { fmt } from '../format.js';
 import { preloadImages } from '../imgutil.js';
@@ -719,6 +720,11 @@ export async function setGroupRetired(groupId, retired) {
 
 // True when the given group is retired (read-only). Used to block mutations.
 const groupIsRetired = (groupId) => state.groups.some((g) => g.id === groupId && g.retired);
+// True when the group has "Simplify debts" on (settling only via the You-owe card).
+const groupIsSimplified = (groupId) => state.groups.some((g) => g.id === groupId && g.simplifyDebts);
+const SIMPLIFIED_SETTLE_MSG = 'This group uses simplified debts — settle from the “You owe” card.';
+// Settle actions currently running (double-tap guard). Keys: 'tr:<group>' / 'up:<group>:<member>'.
+const settleInFlight = new Set();
 
 // Group-wide "simplify debts" toggle: minimizes the number of repayments needed to
 // settle the group, and everyone in the group sees the same simplified payments
@@ -771,6 +777,12 @@ export async function markShareDone(splitId, pay = null) {
     toastError('This group is retired — reactivate it to make changes.');
     return;
   }
+  // Simplified groups settle only from the "You owe" card: payments there are
+  // re-routed transfers, so flipping one share would double-count a paid debt.
+  if (exp && groupIsSimplified(exp.group_id)) {
+    toastError(SIMPLIFIED_SETTLE_MSG);
+    return;
+  }
   const patch = { status: 'done', settled_at: new Date().toISOString() };
   if (pay) patch.pay = pay;
   const { error } = await supabase.from('expense_splits').update(patch).eq('id', splitId).eq('debtor_id', state.user.id);
@@ -795,6 +807,22 @@ export async function settleUpWithMember(groupId, otherId, pay = null) {
     toastError('This group is retired — reactivate it to make changes.');
     return;
   }
+  if (groupIsSimplified(groupId)) {
+    toastError(SIMPLIFIED_SETTLE_MSG);
+    return;
+  }
+  // A double tap must not write a second history row (or race the first).
+  const key = `up:${groupId}:${otherId}`;
+  if (settleInFlight.has(key)) return;
+  settleInFlight.add(key);
+  try {
+    await settleUpWithMemberNow(groupId, otherId, pay);
+  } finally {
+    settleInFlight.delete(key);
+  }
+}
+
+async function settleUpWithMemberNow(groupId, otherId, pay) {
   const uid = state.user.id;
   const expInGroup = state.groupExpenses.filter((e) => e.group_id === groupId);
   const theyPaid = new Set(expInGroup.filter((e) => e.payer_id === otherId).map((e) => e.id));
@@ -853,15 +881,61 @@ export async function settleSimplifiedTransfer(groupId, payeeId, amount) {
     return;
   }
   if (!(amount > 0) || !payeeId) return;
-  const uid = state.user.id;
-  const row = { group_id: groupId, from_user: uid, to_user: payeeId, amount, kind: 'transfer', created_by: uid };
-  const { error } = await supabase.from('settlements').insert(row);
-  if (error) {
-    toastError('Could not settle: ' + error.message);
+  // Only a simplified group counts transfers. If Simplify was switched off while the
+  // settle popup was open, recording one would leave a payment no view counts.
+  if (!groupIsSimplified(groupId)) {
+    toastError('Simplify was turned off for this group — reopen it and settle again.');
     return;
   }
-  notifyGroup('settle', groupId, `${meName()} paid you ${fmt(amount)} in ${grpName(groupId)}`, { recipientIds: [payeeId] });
+  // A double tap would record the same payment twice — and a transfer counts in the
+  // balances, so that's real money. One in-flight settle per group at a time.
+  const key = `tr:${groupId}`;
+  if (settleInFlight.has(key)) return;
+  settleInFlight.add(key);
+  try {
+    const uid = state.user.id;
+    const row = { group_id: groupId, from_user: uid, to_user: payeeId, amount, kind: 'transfer', created_by: uid };
+    const { error } = await supabase.from('settlements').insert(row);
+    if (error) {
+      toastError('Could not settle: ' + error.message);
+      return;
+    }
+    notifyGroup('settle', groupId, `${meName()} paid you ${fmt(amount)} in ${grpName(groupId)}`, { recipientIds: [payeeId] });
+    await loadCloudData();
+    await maybeCloseBooks(groupId);
+  } finally {
+    settleInFlight.delete(key);
+  }
+}
+
+// Close the books of a simplified group once EVERY balance is exactly 0: the server
+// function close_group_books (migration_close_books.sql) re-checks the balances and,
+// only then, marks all pending shares done and turns the transfers into history. After
+// that the expenses read as settled and Simplify can be switched off again.
+// Returns true if it closed. Safe to call any time — it does nothing otherwise.
+const closeAttempted = new Map(); // groupId -> state signature already tried
+export async function maybeCloseBooks(groupId) {
+  if (!cloudEnabled() || !state.user) return false;
+  const g = state.groups.find((x) => x.id === groupId);
+  if (!g || g.retired) return false;
+  const exps = state.groupExpenses.filter((e) => e.group_id === groupId);
+  const expIds = new Set(exps.map((e) => e.id));
+  const splits = state.mySplits.filter((s) => expIds.has(s.expense_id));
+  const setts = state.settlements.filter((t) => t.group_id === groupId);
+  if (!booksClosable(exps, splits, (g.members || []).map((m) => m.id), setts)) return false;
+  // Don't retry the same state over and over if the server declined it.
+  const sig = `${splits.filter((s) => s.status === 'pending').length}:${setts.filter((t) => t.kind === 'transfer').map((t) => t.id).sort().join(',')}`;
+  if (closeAttempted.get(groupId) === sig) return false;
+  closeAttempted.set(groupId, sig);
+  const { data, error } = await supabase.rpc('close_group_books', { gid: groupId });
+  if (error) {
+    // Migration not run yet (function missing) — stay silent; balances are still right.
+    console.warn('close_group_books:', error.message);
+    return false;
+  }
+  if (!data?.closed) return false;
   await loadCloudData();
+  return true;
 }
 
 // ---------------------------------------------------------------------------

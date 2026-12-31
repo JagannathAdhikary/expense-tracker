@@ -14,6 +14,7 @@
 import { state } from './state.js';
 import { netBetween, simplifiedForUser } from './split.js';
 import { canManageExpense, addedOnBehalf } from './payer.js';
+import { settleContext, shareSettled, perShareSettleAllowed } from './simplifiedSettle.js';
 import { effectiveTime, spentTs } from './spenttime.js';
 
 const splitsByExpense = () => {
@@ -132,10 +133,24 @@ export function sharedRows() {
   const uid = state.user.id;
   const byExp = splitsByExpense();
   const rows = [];
+  // Per-group settle context (simplified? who owes nothing overall?), built once.
+  const ctxByGroup = new Map();
+  const ctxFor = (groupId) => {
+    if (!ctxByGroup.has(groupId)) {
+      const g = state.groups.find((x) => x.id === groupId);
+      const exps = state.groupExpenses.filter((e) => e.group_id === groupId);
+      const ids = new Set(exps.map((e) => e.id));
+      ctxByGroup.set(groupId, settleContext(g, exps, state.mySplits.filter((s) => ids.has(s.expense_id)), state.settlements.filter((t) => t.group_id === groupId)));
+    }
+    return ctxByGroup.get(groupId);
+  };
 
   for (const exp of state.groupExpenses) {
     const rowsFor = byExp.get(exp.id) || [];
     const iPaid = exp.payer_id === uid;
+    const ctx = ctxFor(exp.group_id);
+    const settled = (s) => shareSettled(s, exp.payer_id, ctx); // stored done, or covered (simplified)
+    const group = state.groups.find((g) => g.id === exp.group_id);
     const canManage = canManageExpense(exp, uid); // the payer or whoever logged it
     const memberName = (id) => state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === id)?.name || 'Member';
     // Deletable by the payer / logger, and only while no one has settled a share yet.
@@ -161,7 +176,7 @@ export function sharedRows() {
           uid: sp.debtor_id,
           name: sp.debtor_id === uid ? 'You' : state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === sp.debtor_id)?.name || 'Member',
           amt: Number(sp.share_amount),
-          done: sp.status === 'done',
+          done: settled(sp),
         })),
       payerName: iPaid ? 'You' : (state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === exp.payer_id)?.name || 'Member'),
       groupExpId: exp.id, // stable id of the group_expenses row (for edit)
@@ -176,7 +191,7 @@ export function sharedRows() {
       // "Owed to you" view and settle back to the payer directly.
       const myShare = rowsFor.find((s) => s.debtor_id === uid);
       const others = rowsFor.filter((s) => s.debtor_id !== uid);
-      const othersPending = others.filter((s) => s.status !== 'done');
+      const othersPending = others.filter((s) => !settled(s));
       const amt = myShare ? Number(myShare.share_amount) : 0;
       // Payer is owed money until everyone settles: show "awaiting N" then "settled".
       const badge =
@@ -195,8 +210,10 @@ export function sharedRows() {
       // Debtor's personal category/note; payment is ONLY their own settlement method
       // (never the payer's — that's private to the payer).
       const personal = { cat: mine.cat || base.cat, desc: mine.note || base.desc, pay: mine.pay || null };
-      if (mine.status === 'pending') {
-        rows.push({ ...base, ...personal, role: 'owe', amt: -Number(mine.share_amount), pending: true, settleId: mine.id, badge: { label: 'you owe', cls: 'shared-pending' }, meta: groupName(exp.group_id) });
+      if (!settled(mine)) {
+        // Per-share settle only outside simplified (and retired) groups.
+        const settleId = perShareSettleAllowed(group) ? mine.id : null;
+        rows.push({ ...base, ...personal, role: 'owe', amt: -Number(mine.share_amount), pending: true, settleId, badge: { label: 'you owe', cls: 'shared-pending' }, meta: groupName(exp.group_id) });
       } else {
         rows.push({ ...base, ...personal, role: 'settled', amt: Number(mine.share_amount), pending: false, badge: { label: 'settled', cls: 'shared-done' }, meta: groupName(exp.group_id), editSplitId: mine.id });
       }
