@@ -20,6 +20,7 @@ import { toastError } from '../toast.js';
 import { spentTs } from '../spenttime.js';
 import { confirmModal } from '../confirm.js';
 import { countTo, collapseOut } from '../motion.js';
+import { LOCKED_DELETE_MSG } from '../integrity.js';
 
 // Distinct group ids behind the current "pending" count — set each render(), consumed
 // by the pending-stat tap (open the group directly, or a dropdown when there are several).
@@ -202,7 +203,7 @@ export function initHome() {
     onOpenGroup: (gid, expId) => showGroupDetail(gid, expId),
     onDeleteGroup: async (gid) => {
       if (expenseHasPayment(gid)) {
-        toastError('This expense already has a settled share, so it can no longer be deleted.');
+        toastError(LOCKED_DELETE_MSG);
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;

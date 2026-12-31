@@ -32,6 +32,7 @@ import { renderForScreen } from './nav-render.js';
 import { buildUpiLink } from '../upi.js';
 import { effectiveTime, format12, spentTs } from '../spenttime.js';
 import { pendingProfileActions, openProfileEdit } from '../features/profile.js';
+import { LOCKED_DELETE_MSG, leaveBlocked, LEAVE_BLOCKED_MSG } from '../integrity.js';
 
 // Preset icons + gradient cover themes for the group cover editor.
 // Each cover is a full-cover, multi-colour vector SVG scene, inlined as a data-URI
@@ -1439,7 +1440,14 @@ async function handleSettingsAction(act) {
       break;
     }
     case 'leave': {
-      if (!(await confirmModal(`Leave "${g.name}"? You'll stop seeing its expenses. Any balances stay recorded — settle up first if you owe or are owed.`, { title: 'Leave group', confirmLabel: 'Leave', danger: true }))) return;
+      // Leaving with unsettled shares would make them vanish from everyone's balances.
+      const gExps = state.groupExpenses.filter((x) => x.group_id === g.id);
+      const gIds = new Set(gExps.map((x) => x.id));
+      if (leaveBlocked(state.user?.id, gExps, state.mySplits.filter((s) => gIds.has(s.expense_id)), state.settlements.filter((t) => t.group_id === g.id))) {
+        await confirmModal(LEAVE_BLOCKED_MSG, { title: 'Can’t leave yet', confirmLabel: 'OK', alert: true });
+        break;
+      }
+      if (!(await confirmModal(`Leave "${g.name}"? You'll stop seeing its expenses.`, { title: 'Leave group', confirmLabel: 'Leave', danger: true }))) return;
       const ok = await leaveGroup(g.id);
       if (ok) {
         state.openGroupId = null;
@@ -1777,7 +1785,7 @@ export function initGroupsView() {
     if (delBtn) {
       const gid = delBtn.dataset.gid;
       if (expenseHasPayment(gid)) {
-        toastError('This expense already has a settled share, so it can no longer be deleted.');
+        toastError(LOCKED_DELETE_MSG);
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;

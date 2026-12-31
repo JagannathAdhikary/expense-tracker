@@ -119,6 +119,19 @@ Supporting pure functions: `netForUser`, `pendingOwedByUser`, `netBetween(Paise)
   pending shares done and the transfers `transfer_closed`. While any `transfer` exists,
   Simplify can't be switched off (`simplifyGuard.js` + `guard_simplify_off` trigger).
 
+### Money integrity (`integrity.js` + `migration_integrity.sql`)
+- **Expense lock**: once a non-payer share is settled — or, in a simplified group, any
+  payment is recorded after the expense was created (and someone besides the payer has a
+  share) — its amount, payer, group and split can't change and it can't be deleted. Label,
+  category, payment method and date stay editable.
+- **Leaving** is refused while the member has pending shares (as debtor or payer) or
+  counted `transfer` rows in the group.
+- DB triggers enforce the same for app roles: no per-share settling in simplified groups,
+  no reopening a settled share, no in-place share-amount change, retired groups read-only
+  for money. A settlement must be recorded by one of its two parties (both members); a
+  `transfer` only by its payer and only in a simplified group. SQL editor / service role /
+  definer functions and cascading group deletes pass through.
+
 ### UPI deep link (`upi.js`)
 `buildUpiLink` emits `upi://pay?pa=<vpa>&pn=<name>&cu=INR&am=<amount>&tn=<note>` after
 validating the VPA. The app launches it; completion is **not** tracked (out of scope).

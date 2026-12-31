@@ -15,6 +15,7 @@ import { state } from './state.js';
 import { netBetween, simplifiedForUser } from './split.js';
 import { canManageExpense, addedOnBehalf } from './payer.js';
 import { settleContext, shareSettled, perShareSettleAllowed } from './simplifiedSettle.js';
+import { expenseLocked } from './integrity.js';
 import { effectiveTime, spentTs } from './spenttime.js';
 
 const splitsByExpense = () => {
@@ -39,12 +40,13 @@ const groupName = (gid) => {
   return `${others[0]} +${others.length}`;
 };
 
-// True if any non-payer share of this expense has been settled. Used to lock
-// edits (amount/group/split) and block deletion once money has changed hands.
+// True once money has moved against this expense (a non-payer share settled, or a
+// simplified payment recorded in its group after it — see integrity.js). Locks
+// edits of amount/group/split/payer and blocks deletion. Mirrored by the DB guards.
 export function expenseHasPayment(expenseId) {
   const exp = state.groupExpenses.find((e) => e.id === expenseId);
   if (!exp) return false;
-  return state.mySplits.some((s) => s.expense_id === expenseId && s.debtor_id !== exp.payer_id && s.status === 'done');
+  return expenseLocked(exp, state.mySplits, state.settlements);
 }
 
 // Net balances between the current user and each other group member, after
@@ -153,8 +155,8 @@ export function sharedRows() {
     const group = state.groups.find((g) => g.id === exp.group_id);
     const canManage = canManageExpense(exp, uid); // the payer or whoever logged it
     const memberName = (id) => state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === id)?.name || 'Member';
-    // Deletable by the payer / logger, and only while no one has settled a share yet.
-    const anySettled = rowsFor.some((s) => s.debtor_id !== exp.payer_id && s.status === 'done');
+    // Deletable by the payer / logger, and only until money moves against it.
+    const anySettled = expenseLocked(exp, rowsFor, state.settlements);
     const base = {
       shared: true,
       cat: exp.category || 'Other',
