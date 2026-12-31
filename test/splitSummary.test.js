@@ -35,3 +35,12 @@ describe('splitParts', () => {
     expect(splitParts({ groupName: 'Goa Trip', count: 4, total: 4 })).toEqual({ title: 'Goa Trip', meta: '4 people · Equally' });
   });
 });
+
+describe('splitParts — someone else paid', () => {
+  it('names the payer in the meta pill', () => {
+    expect(splitParts({ groupName: 'Goa Trip', count: 4, total: 4, payerName: 'Bikram' })).toEqual({ title: 'Goa Trip', meta: '4 people · Equally · Bikram paid' });
+  });
+  it('says nothing about the payer when it is you', () => {
+    expect(splitParts({ groupName: 'Goa Trip', count: 4, total: 4, payerName: null }).meta).toBe('4 people · Equally');
+  });
+});

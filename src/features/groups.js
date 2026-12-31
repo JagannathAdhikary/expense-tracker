@@ -7,6 +7,7 @@ import { state } from '../state.js';
 import { $ } from '../dom.js';
 import { toastError, toastSuccess, toastInfo } from '../toast.js';
 import { netBetween } from '../split.js';
+import { initialSplitRows, canManageExpense, loggedBy } from '../payer.js';
 import { fmt } from '../format.js';
 import { preloadImages } from '../imgutil.js';
 import { normalizeTime, isMissingSpentAt, stripSpentAt } from '../spenttime.js';
@@ -37,6 +38,24 @@ function notifyGroup(type, groupId, body, opts = {}) {
 // The current user's display name for notification bodies ("You" is never right for
 // the OTHER members reading it).
 const meName = () => state.user?.name || 'Someone';
+// A member's display name in a group (for notification bodies).
+const memberNameIn = (groupId, uid) => state.groups.find((g) => g.id === groupId)?.members.find((m) => m.id === uid)?.name || 'someone';
+
+// Push for a new / edited expense. When it was logged on someone's behalf the payer gets
+// their own message ("… added ₹900 you paid") and everyone else hears who paid.
+function notifyExpense(type, groupId, { amount, description, payerId, expId }) {
+  const verb = type === 'expense_edit' ? 'updated' : 'added';
+  const label = description ? ` — ${description}` : '';
+  const me = state.user?.id;
+  if (!payerId || payerId === me) {
+    notifyGroup(type, groupId, `${meName()} ${verb} ${fmt(amount)} in ${grpName(groupId)}${label}`, { expId });
+    return;
+  }
+  notifyGroup(type, groupId, `${meName()} ${verb} ${fmt(amount)} you paid in ${grpName(groupId)}${label}`, { expId, recipientIds: [payerId] });
+  const others = (state.groups.find((g) => g.id === groupId)?.members || []).map((m) => m.id).filter((id) => id !== me && id !== payerId);
+  if (others.length) notifyGroup(type, groupId, `${meName()} ${verb} ${fmt(amount)} paid by ${memberNameIn(groupId, payerId)} in ${grpName(groupId)}${label}`, { expId, recipientIds: others });
+}
+
 // A group's stored name for a body string (falls back gracefully).
 const grpName = (groupId) => state.groups.find((g) => g.id === groupId)?.name || 'a group';
 // Whether a group is a hidden direct-split container (suppress lifecycle pushes).
@@ -478,38 +497,36 @@ export async function joinGroupByCode(code) {
   return grp;
 }
 
-// Create a group expense plus one split row per member. The payer's own share is
+// Create a group expense plus one split row per member. The PAYER's own share is
 // recorded as 'done' immediately; everyone else's is 'pending' (the borrowed row).
 // `shares` is [{userId, share}] from computeSplits and sums exactly to `amount`.
-export async function saveGroupExpense({ groupId, amount, description, category, pay, spentOn, spentAt, splitMode, shares }) {
+// `payerId` defaults to the current user; another member means "logged on their behalf"
+// (created_by is filled in by the database default — the logged-in user).
+export async function saveGroupExpense({ groupId, amount, description, category, pay, spentOn, spentAt, splitMode, shares, payerId = null }) {
   if (!cloudEnabled() || !state.user) return false;
   if (groupIsRetired(groupId)) {
     toastError('This group is retired — reactivate it to make changes.');
     return false;
   }
-  const row = { group_id: groupId, payer_id: state.user.id, amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode };
+  const payer = payerId || state.user.id;
+  const row = { group_id: groupId, payer_id: payer, amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode };
   const insert = (r) => supabase.from('group_expenses').insert(r).select().single();
   let { data: exp, error } = await insert(row);
   // Database without migration_spent_at.sql: retry without the time so saving still works.
   if (isMissingSpentAt(error)) ({ data: exp, error } = await insert(stripSpentAt(row)));
   if (error) {
-    toastError('Could not save group expense: ' + error.message);
+    // Before migration_paid_by_other.sql, only the payer may insert — say so plainly.
+    if (payer !== state.user.id && /row-level security/i.test(error.message)) toastError('Adding for someone else needs a database update (migration_paid_by_other.sql).');
+    else toastError('Could not save group expense: ' + error.message);
     return false;
   }
-  const rows = shares.map((s) => ({
-    expense_id: exp.id,
-    debtor_id: s.userId,
-    share_amount: s.share,
-    status: s.userId === state.user.id ? 'done' : 'pending',
-    settled_at: s.userId === state.user.id ? new Date().toISOString() : null,
-  }));
-  const { error: sErr } = await supabase.from('expense_splits').insert(rows);
+  const { error: sErr } = await supabase.from('expense_splits').insert(initialSplitRows(exp.id, shares, payer));
   if (sErr) {
     toastError('Expense saved but splits failed: ' + sErr.message);
     return false;
   }
   // Notify the group's other members (best-effort push; never blocks the save).
-  notifyGroup('expense_add', groupId, `${meName()} added ${fmt(amount)} in ${grpName(groupId)}` + (description ? ` — ${description}` : ''), { expId: exp.id });
+  notifyExpense('expense_add', groupId, { amount, description, payerId: payer, expId: exp.id });
   // Refresh in the background so the form can close immediately; onGroupData
   // re-renders the list once the reload lands. Opposing debts net automatically
   // at read time (see netBetween in split.js) — no auto-settlement row needed.
@@ -518,20 +535,34 @@ export async function saveGroupExpense({ groupId, amount, description, category,
   return exp.id;
 }
 
-// Edit a group expense (payer only). Updates the expense row and rebuilds its
-// split rows from the new shares. Any share that changes resets to 'pending'
-// (except the payer's own, which stays 'done'), so re-splitting re-collects.
-export async function editGroupExpense({ expenseId, amount, description, category, pay, spentOn, spentAt, splitMode, shares }) {
+// Edit a group expense (its payer or whoever logged it). Updates the expense row and
+// rebuilds its split rows from the new shares. Any share that changes resets to 'pending'
+// (except the payer's own, which stays 'done'), so re-splitting re-collects. `payerId`
+// re-assigns who paid (omit to keep the current payer).
+export async function editGroupExpense({ expenseId, amount, description, category, pay, spentOn, spentAt, splitMode, shares, payerId = null }) {
   if (!cloudEnabled() || !state.user) return false;
   const existing = state.groupExpenses.find((e) => e.id === expenseId);
   if (existing && groupIsRetired(existing.group_id)) {
     toastError('This group is retired — reactivate it to make changes.');
     return false;
   }
-  const patch = { amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode };
-  const update = (p) => supabase.from('group_expenses').update(p).eq('id', expenseId).eq('payer_id', state.user.id);
-  let { error: uErr } = await update(patch);
-  if (isMissingSpentAt(uErr)) ({ error: uErr } = await update(stripSpentAt(patch)));
+  if (existing && !canManageExpense(existing, state.user.id)) {
+    toastError('Only the person who paid or added this expense can edit it.');
+    return false;
+  }
+  const payer = payerId || existing?.payer_id || state.user.id;
+  // Only whoever logged it may hand it to a different payer (a payer who didn't log it
+  // would lose the right to rebuild its splits mid-edit).
+  if (existing && payer !== existing.payer_id && loggedBy(existing) !== state.user.id) {
+    toastError('Only the person who added this expense can change who paid.');
+    return false;
+  }
+  const patch = { amount, description, category, pay, spent_on: spentOn, spent_at: normalizeTime(spentAt), split_mode: splitMode, payer_id: payer };
+  // RLS decides who may update; .select() tells us if a row was actually changed.
+  const update = (p) => supabase.from('group_expenses').update(p).eq('id', expenseId).select('id');
+  let { data: upd, error: uErr } = await update(patch);
+  if (isMissingSpentAt(uErr)) ({ data: upd, error: uErr } = await update(stripSpentAt(patch)));
+  if (!uErr && Array.isArray(upd) && upd.length === 0) uErr = { message: 'you can’t edit this expense' };
   if (uErr) {
     toastError('Could not update group expense: ' + uErr.message);
     return false;
@@ -543,34 +574,28 @@ export async function editGroupExpense({ expenseId, amount, description, categor
     toastError('Could not update splits: ' + dErr.message);
     return false;
   }
-  const rows = shares.map((s) => ({
-    expense_id: expenseId,
-    debtor_id: s.userId,
-    share_amount: s.share,
-    status: s.userId === state.user.id ? 'done' : 'pending',
-    settled_at: s.userId === state.user.id ? new Date().toISOString() : null,
-  }));
-  const { error: sErr } = await supabase.from('expense_splits').insert(rows);
+  const { error: sErr } = await supabase.from('expense_splits').insert(initialSplitRows(expenseId, shares, payer));
   if (sErr) {
     toastError('Expense updated but splits failed: ' + sErr.message);
     return false;
   }
   const gid = existing?.group_id;
-  if (gid) notifyGroup('expense_edit', gid, `${meName()} updated ${fmt(amount)} in ${grpName(gid)}` + (description ? ` — ${description}` : ''), { expId: expenseId });
+  if (gid) notifyExpense('expense_edit', gid, { amount, description, payerId: payer, expId: expenseId });
   loadCloudData(); // background refresh; form closes immediately
   return true;
 }
 
-// Label-only edit of a group expense (payer): updates category / payment / note
-// (description) WITHOUT touching amount or splits. Used when the group is retired
-// (read-only balances) but the payer still wants to re-categorize their expense.
-export async function updateGroupExpenseMeta({ expenseId, description, category, pay }) {
+// Label-only edit of a group expense (payer or logger): updates category / payment / note
+// (description), and optionally the date, WITHOUT touching amount or splits. Used when the
+// group is retired or a share is already settled — rebuilding splits would reset those.
+export async function updateGroupExpenseMeta({ expenseId, description, category, pay, spentOn, spentAt }) {
   if (!cloudEnabled() || !state.user) return false;
-  const { error } = await supabase
-    .from('group_expenses')
-    .update({ description, category, pay })
-    .eq('id', expenseId)
-    .eq('payer_id', state.user.id);
+  const patch = { description, category, pay };
+  if (spentOn !== undefined) patch.spent_on = spentOn;
+  if (spentAt !== undefined) patch.spent_at = normalizeTime(spentAt);
+  const update = (p) => supabase.from('group_expenses').update(p).eq('id', expenseId); // RLS: the payer or whoever logged it
+  let { error } = await update(patch);
+  if (isMissingSpentAt(error)) ({ error } = await update(stripSpentAt(patch)));
   if (error) {
     toastError('Could not save your changes: ' + error.message);
     return false;
@@ -579,7 +604,7 @@ export async function updateGroupExpenseMeta({ expenseId, description, category,
   return true;
 }
 
-// Delete a group expense (payer only). Cascade removes its splits. Netting is
+// Delete a group expense (its payer or whoever logged it). Cascade removes its splits. Netting is
 // computed live from pending shares, so removing the expense reverts the net
 // automatically — no settlement rows to unwind. Manual settle-up rows are
 // independent of any expense and are left intact.
@@ -590,9 +615,9 @@ export async function deleteGroupExpense(expenseId) {
     toastError('This group is retired — reactivate it to make changes.');
     return false;
   }
-  const { error } = await supabase.from('group_expenses').delete().eq('id', expenseId).eq('payer_id', state.user.id);
-  if (error) {
-    toastError('Could not delete: ' + error.message);
+  const { data: gone, error } = await supabase.from('group_expenses').delete().eq('id', expenseId).select('id');
+  if (error || (Array.isArray(gone) && gone.length === 0)) {
+    toastError('Could not delete: ' + (error?.message || 'only the person who paid or added it can delete it'));
     return false;
   }
   if (existing?.group_id) {

@@ -13,6 +13,7 @@
 
 import { state } from './state.js';
 import { netBetween, simplifiedForUser } from './split.js';
+import { canManageExpense, addedOnBehalf } from './payer.js';
 import { effectiveTime, spentTs } from './spenttime.js';
 
 const splitsByExpense = () => {
@@ -135,7 +136,9 @@ export function sharedRows() {
   for (const exp of state.groupExpenses) {
     const rowsFor = byExp.get(exp.id) || [];
     const iPaid = exp.payer_id === uid;
-    // Deletable only by the payer, and only while no one has settled a share yet.
+    const canManage = canManageExpense(exp, uid); // the payer or whoever logged it
+    const memberName = (id) => state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === id)?.name || 'Member';
+    // Deletable by the payer / logger, and only while no one has settled a share yet.
     const anySettled = rowsFor.some((s) => s.debtor_id !== exp.payer_id && s.status === 'done');
     const base = {
       shared: true,
@@ -162,8 +165,10 @@ export function sharedRows() {
         })),
       payerName: iPaid ? 'You' : (state.groups.find((g) => g.id === exp.group_id)?.members.find((m) => m.id === exp.payer_id)?.name || 'Member'),
       groupExpId: exp.id, // stable id of the group_expenses row (for edit)
-      canEdit: iPaid, // only the payer may edit
-      canDelete: iPaid && !anySettled, // payer, and only before anyone settles
+      // Logged on the payer's behalf by someone else → "Added by …" in the details.
+      addedBy: addedOnBehalf(exp) ? (exp.created_by === uid ? 'You' : memberName(exp.created_by)) : null,
+      canEdit: canManage, // the payer or whoever logged it
+      canDelete: canManage && !anySettled, // …and only before anyone settles
     };
     if (iPaid) {
       // The payer sees only THEIR own share from the start — not the money they

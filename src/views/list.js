@@ -61,6 +61,7 @@ export function renderDateGroups(rows, container) {
             ? morePeople({
                 av: (uid) => memberAvatar(grp, uid, 'more-av'),
                 payer: { id: r.payerId, name: r.payerName },
+                addedBy: r.addedBy,
                 total: r.total,
                 shares: r.shares.map((x) => ({ ...x, you: x.uid === state.user?.id, sub: x.uid === state.user?.id ? 'you owe' : 'owes you' })),
               })

@@ -68,6 +68,10 @@ create table if not exists public.group_expenses (
   pay         text,
   spent_on    date not null default current_date,
   split_mode  text not null default 'equal' check (split_mode in ('equal','amount','percent','shares')),
+  -- Who logged it (may differ from payer_id when added on someone's behalf). Immutable.
+  created_by  uuid references public.profiles(id) on delete set null default auth.uid(),
+  -- Groups the per-payer parts of one multi-payer bill (NULL = a plain expense).
+  bill_id     uuid,
   created_at  timestamptz not null default now()
 );
 -- For projects created before payment method was added:
@@ -273,18 +277,50 @@ drop policy if exists expenses_select on public.group_expenses;
 create policy expenses_select on public.group_expenses
   for select using (public.is_group_member(group_id));
 
--- Only a member acting as the payer may create the expense.
+-- Any member may log an expense (as themselves, created_by) for any member payer — see
+-- migration_paid_by_other.sql. The payer or the logger may edit / delete it.
+create or replace function public.is_member_of(gid uuid, uid uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (select 1 from public.group_members where group_id = gid and user_id = uid);
+$$;
+
+create or replace function public.keep_expense_creator()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.created_by := old.created_by;
+  return new;
+end;
+$$;
+drop trigger if exists trg_keep_expense_creator on public.group_expenses;
+create trigger trg_keep_expense_creator
+  before update on public.group_expenses
+  for each row execute function public.keep_expense_creator();
+create index if not exists idx_group_expenses_bill on public.group_expenses(bill_id) where bill_id is not null;
+
 drop policy if exists expenses_insert on public.group_expenses;
 create policy expenses_insert on public.group_expenses
-  for insert with check (payer_id = auth.uid() and public.is_group_member(group_id));
+  for insert with check (
+    created_by = auth.uid()
+    and public.is_group_member(group_id)
+    and public.is_member_of(group_id, payer_id)
+  );
 
 drop policy if exists expenses_update on public.group_expenses;
 create policy expenses_update on public.group_expenses
-  for update using (payer_id = auth.uid());
+  for update
+  using ((payer_id = auth.uid() or created_by = auth.uid()) and public.is_group_member(group_id))
+  with check (public.is_member_of(group_id, payer_id));
 
 drop policy if exists expenses_delete on public.group_expenses;
 create policy expenses_delete on public.group_expenses
-  for delete using (payer_id = auth.uid());
+  for delete using ((payer_id = auth.uid() or created_by = auth.uid()) and public.is_group_member(group_id));
 
 -- group_messages ------------------------------------------------------------
 -- Any member of the group may read the chat; only a member posting as themselves
@@ -307,13 +343,16 @@ create policy splits_select on public.expense_splits
     )
   );
 
--- The payer creates all split rows when recording the expense.
+-- Whoever may manage the expense (payer or logger) creates its split rows. Only the
+-- payer's own share may start 'done' — no one can pre-mark someone else's share paid.
 drop policy if exists splits_insert on public.expense_splits;
 create policy splits_insert on public.expense_splits
   for insert with check (
     exists (
       select 1 from public.group_expenses ge
-      where ge.id = expense_splits.expense_id and ge.payer_id = auth.uid()
+      where ge.id = expense_splits.expense_id
+        and (ge.payer_id = auth.uid() or ge.created_by = auth.uid())
+        and (expense_splits.status = 'pending' or expense_splits.debtor_id = ge.payer_id)
     )
   );
 
@@ -329,13 +368,14 @@ create policy splits_update on public.expense_splits
     )
   );
 
--- The payer may delete their expense's splits (needed when re-splitting on edit).
+-- The payer or logger may delete the expense's splits (needed when re-splitting on edit).
 drop policy if exists splits_delete on public.expense_splits;
 create policy splits_delete on public.expense_splits
   for delete using (
     exists (
       select 1 from public.group_expenses ge
-      where ge.id = expense_splits.expense_id and ge.payer_id = auth.uid()
+      where ge.id = expense_splits.expense_id
+        and (ge.payer_id = auth.uid() or ge.created_by = auth.uid())
     )
   );
 

@@ -55,11 +55,13 @@ export function roleTag(role) {
 // The details of a group expense, as people rather than a table: who paid the bill, then who owes
 // them what (each with a pending / settled state). `av(uid)` returns that member's avatar markup.
 //   payer:  { id, name }   total: the whole bill   shares: [{ uid, name, amt, done, sub }]
-export function morePeople({ av, payer, total, shares }) {
+// `addedBy` (optional): who logged it when that wasn't the payer — shown under the payer.
+export function morePeople({ av, payer, total, shares, addedBy = null }) {
   const line = (uid, name, sub, amt, st) =>
     `<div class="more-p">${av(uid)}<span class="more-pn">${esc(name)}<small>${sub}</small></span><span class="more-pa">${fmt(amt)}</span>` +
     `<span class="more-ps ${st}">${st === 'done' ? 'Settled' : st ? 'Pending' : ''}</span></div>`;
-  return `<div class="more-people">${line(payer.id, payer.name, 'paid the bill', total, '')}${shares
+  const paidSub = addedBy ? `paid the bill · added by ${esc(addedBy)}` : 'paid the bill';
+  return `<div class="more-people">${line(payer.id, payer.name, paidSub, total, '')}${shares
     .map((x) => line(x.uid, x.name, x.sub, x.amt, x.done ? 'done' : x.you ? 'owe' : 'pending'))
     .join('')}</div>`;
 }

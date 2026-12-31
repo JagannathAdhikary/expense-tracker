@@ -40,6 +40,8 @@ export const state = {
   groupExpenses: [], // group_expenses rows visible to the user
   groupMessages: {}, // group chat: { [groupId]: [{id, sender_id, body, created_at}] } (lazy-loaded per group)
   chatUnread: {}, // { [groupId]: count } of messages arrived while that chat wasn't open
+  splitPayer: null, // add form: member chosen as "Paid by" (null = you)
+  payerLocked: false, // add form: editing an expense whose payer you can't change
   mySplits: [], // expense_splits rows involving the user (for borrowed rows + settle)
   settlements: [], // settlements rows for the user's groups (auto-netting + manual settle-ups)
   openGroupId: null, // group currently open in the Groups detail view
