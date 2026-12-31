@@ -524,7 +524,10 @@ export async function saveGroupExpense({ groupId, amount, description, category,
   }
   const { error: sErr } = await supabase.from('expense_splits').insert(initialSplitRows(exp.id, shares, payer));
   if (sErr) {
-    toastError('Expense saved but splits failed: ' + sErr.message);
+    // Don't leave a share-less expense behind (it would count in nobody's balance).
+    await supabase.from('group_expenses').delete().eq('id', exp.id);
+    toastError('Could not save the split: ' + sErr.message);
+    loadCloudData();
     return false;
   }
   // Notify the group's other members (best-effort push; never blocks the save).

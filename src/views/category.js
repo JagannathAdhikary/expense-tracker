@@ -16,6 +16,7 @@ import { toastError } from '../toast.js';
 import { confirmModal } from '../confirm.js';
 import { navTo, navBack } from '../nav.js';
 import { renderForScreen } from './nav-render.js';
+import { LOCKED_DELETE_MSG } from '../integrity.js';
 
 export function renderCategoryView() {
   const cat = catByName(state.filterCat);
@@ -61,7 +62,7 @@ export function initCategory() {
     onOpenGroup: (gid, expId) => showGroupDetail(gid, expId),
     onDeleteGroup: async (gid) => {
       if (expenseHasPayment(gid)) {
-        toastError('This expense already has a settled share, so it can no longer be deleted.');
+        toastError(LOCKED_DELETE_MSG);
         return;
       }
       if (!(await confirmModal('This removes the expense for everyone in the group. It cannot be undone.', { title: 'Confirm delete', confirmLabel: 'Hold to delete', danger: true, hold: true }))) return;

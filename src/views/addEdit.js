@@ -826,7 +826,7 @@ function applyGroupLock() {
     const retired = state.selGroup && isGroupRetired(state.selGroup);
     note.textContent = retired
       ? 'This group is retired — amount and split are locked. You can still edit the note, category, payment and date.'
-      : 'Someone has already settled — amount, group and split type are locked. You can still edit the note, category and date.';
+      : 'Payments have been made against this expense — amount, group, split and payer are locked. You can still edit the note, category and date.';
     note.style.display = 'block';
   } else if (note) {
     note.style.display = 'none';
