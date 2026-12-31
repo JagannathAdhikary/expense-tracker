@@ -120,7 +120,7 @@ create table if not exists public.settlements (
   from_user  uuid not null references public.profiles(id) on delete cascade,
   to_user    uuid not null references public.profiles(id) on delete cascade,
   amount     numeric(12,2) not null check (amount > 0),
-  kind       text not null default 'manual' check (kind in ('manual','simplified','transfer')),
+  kind       text not null default 'manual' check (kind in ('manual','simplified','transfer','transfer_closed')),
   created_by uuid not null references public.profiles(id) on delete cascade,
   created_at timestamptz not null default now()
 );
@@ -326,6 +326,74 @@ drop trigger if exists trg_guard_simplify_off on public.groups;
 create trigger trg_guard_simplify_off
   before update of simplify_debts on public.groups
   for each row execute function public.guard_simplify_off();
+
+-- Close the books of a fully-settled simplified group (migration_close_books.sql):
+-- when every balance is exactly 0, pending shares -> done, transfers -> 'transfer_closed'.
+create or replace function public.close_group_books(gid uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ok boolean;
+  v_splits int;
+  v_transfers int;
+begin
+  if auth.uid() is null or not exists (select 1 from public.group_members where group_id = gid and user_id = auth.uid()) then
+    raise exception 'not_a_member' using errcode = 'insufficient_privilege';
+  end if;
+  -- One close at a time per group; retired (read-only) groups are left alone.
+  perform 1 from public.groups where id = gid and retired_at is null for update;
+  if not found then
+    return jsonb_build_object('closed', false, 'reason', 'retired_or_missing');
+  end if;
+
+  with sp as (
+    select es.id, es.debtor_id, ge.payer_id, es.share_amount
+    from public.expense_splits es
+    join public.group_expenses ge on ge.id = es.expense_id
+    where ge.group_id = gid and es.status = 'pending' and es.debtor_id <> ge.payer_id
+  ),
+  tr as (
+    select id, from_user, to_user, amount from public.settlements where group_id = gid and kind = 'transfer'
+  ),
+  people as (
+    select debtor_id as u from sp union select payer_id from sp
+    union select from_user from tr union select to_user from tr
+  ),
+  nets as (
+    select p.u,
+        coalesce((select sum(share_amount) from sp where debtor_id = p.u), 0)
+      - coalesce((select sum(share_amount) from sp where payer_id  = p.u), 0)
+      - coalesce((select sum(amount) from tr where from_user = p.u), 0)
+      + coalesce((select sum(amount) from tr where to_user   = p.u), 0) as net
+    from people p
+  ),
+  chk as (
+    select exists (select 1 from tr)
+       and not exists (select 1 from nets where net <> 0)
+       and not exists (select 1 from people where u not in (select user_id from public.group_members where group_id = gid)) as ok
+  ),
+  u1 as (
+    update public.expense_splits set status = 'done', settled_at = now()
+    where id in (select id from sp) and status = 'pending' and (select ok from chk)
+    returning 1
+  ),
+  u2 as (
+    update public.settlements set kind = 'transfer_closed'
+    where id in (select id from tr) and kind = 'transfer' and (select ok from chk)
+    returning 1
+  )
+  select (select ok from chk), (select count(*) from u1), (select count(*) from u2)
+    into v_ok, v_splits, v_transfers;
+
+  return jsonb_build_object('closed', coalesce(v_ok, false), 'splits', v_splits, 'transfers', v_transfers);
+end;
+$$;
+
+revoke all on function public.close_group_books(uuid) from public;
+grant execute on function public.close_group_books(uuid) to authenticated;
 
 drop policy if exists expenses_insert on public.group_expenses;
 create policy expenses_insert on public.group_expenses
