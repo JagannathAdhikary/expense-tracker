@@ -304,6 +304,29 @@ create trigger trg_keep_expense_creator
   for each row execute function public.keep_expense_creator();
 create index if not exists idx_group_expenses_bill on public.group_expenses(bill_id) where bill_id is not null;
 
+-- Simplify-debts lock (migration_simplify_guard.sql): a group with payments settled
+-- through simplified debts (settlements.kind = 'transfer') must keep simplify_debts on,
+-- since only the simplified view counts those payments.
+create or replace function public.guard_simplify_off()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if old.simplify_debts and not new.simplify_debts
+     and exists (select 1 from public.settlements s where s.group_id = new.id and s.kind = 'transfer') then
+    raise exception 'simplify_locked: this group has payments settled through simplified debts'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_guard_simplify_off on public.groups;
+create trigger trg_guard_simplify_off
+  before update of simplify_debts on public.groups
+  for each row execute function public.guard_simplify_off();
+
 drop policy if exists expenses_insert on public.group_expenses;
 create policy expenses_insert on public.group_expenses
   for insert with check (

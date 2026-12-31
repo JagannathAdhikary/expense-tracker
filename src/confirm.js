@@ -6,10 +6,11 @@ import { icon } from './icons.js';
 /**
  * Show a modern confirm modal.
  * @param {string} message   body text
- * @param {object} [opts]     { title, confirmLabel, cancelLabel, danger, hold }
+ * @param {object} [opts]     { title, confirmLabel, cancelLabel, danger, hold, alert }
+ *   alert: info-only — hides the cancel button (a single OK).
  * @returns {Promise<boolean>} resolves true if confirmed
  */
-export function confirmModal(message, { title = 'Confirm', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, hold = false } = {}) {
+export function confirmModal(message, { title = 'Confirm', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, hold = false, alert = false } = {}) {
   return new Promise((resolve) => {
     const modal = $('confirmModal');
     $('confirmTitle').textContent = title;
@@ -21,6 +22,7 @@ export function confirmModal(message, { title = 'Confirm', confirmLabel = 'Confi
     if (hold) yes.innerHTML = `<span class="hold-fill"></span><span class="hold-lbl">${icon.hand({ size: 19 })}${confirmLabel}</span>`;
     else yes.textContent = confirmLabel;
     no.textContent = cancelLabel;
+    no.hidden = alert;
     yes.classList.toggle('danger-btn', danger);
     let raf = 0;
     const stopHold = () => {
@@ -32,6 +34,7 @@ export function confirmModal(message, { title = 'Confirm', confirmLabel = 'Confi
     const done = (val) => {
       stopHold();
       modal.classList.remove('open');
+      no.hidden = false;
       yes.onclick = null;
       yes.onpointerdown = yes.onpointerup = yes.onpointercancel = yes.onpointerleave = yes.onkeydown = yes.onkeyup = yes.oncontextmenu = null;
       no.onclick = null;
